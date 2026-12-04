@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.rosterocr'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.rosterocr"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    // Release builds shrink code; this keeps the parts of ML Kit that are only found at run time.
+    consumerProguardFiles "proguard-rules.pro"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Google ML Kit text recognition with the Latin-script model bundled in the app,
+  // so reading a roster works offline from the first launch.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

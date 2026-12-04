@@ -1,0 +1,98 @@
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+
+import { useDialogs } from '@/components/ui';
+import type { GamePlayer, GamePlayerStatus, ID } from '@/domain/types';
+import { tapFeedback } from '@/lib/haptics';
+
+import type { GameSessionController } from './GameSessionController';
+import { firstName } from './gameView';
+import { afterOverlayCloses } from './overlays';
+
+interface SheetState {
+  playerId: ID;
+  visible: boolean;
+}
+
+/**
+ * State and actions for the player sheet (opened by pressing and holding a
+ * player): correcting the count, marking the player absent or excused with an
+ * optional reason, and jumping to the roster to fix a name or number.
+ */
+export function usePlayerSheet(controller: GameSessionController) {
+  const router = useRouter();
+  const { prompt } = useDialogs();
+  // The player stays set while the sheet is hidden, so it can come back after the "why?" question.
+  const [sheet, setSheet] = useState<SheetState | null>(null);
+
+  const find = (playerId: ID): GamePlayer | null =>
+    controller.getSnapshot().detail?.players.find((p) => p.playerId === playerId) ?? null;
+
+  const open = (playerId: ID) => setSheet({ playerId, visible: true });
+
+  const close = () => setSheet((current) => (current ? { ...current, visible: false } : current));
+
+  const adjust = (delta: 1 | -1) => {
+    if (!sheet) return;
+    controller.adjust(sheet.playerId, delta);
+    tapFeedback();
+  };
+
+  /**
+   * Ask why a player is absent or excused. The player sheet steps aside first:
+   * iOS cannot show a second panel on top of one that is already open.
+   */
+  const askReason = async (playerId: ID, status: Exclude<GamePlayerStatus, 'active'>) => {
+    const player = find(playerId);
+    if (!player) return;
+    setSheet({ playerId, visible: false });
+    await afterOverlayCloses();
+    const who = firstName(player.name) || 'this player';
+    const note = await prompt({
+      title: status === 'absent' ? `Why is ${who} absent?` : `Why is ${who} excused?`,
+      message: 'Optional. The reason is shown on the game report.',
+      label: 'Reason',
+      placeholder: status === 'absent' ? 'e.g. Sick, family trip' : 'e.g. Sore ankle',
+      initialValue: player.statusNote,
+      maxLength: 80,
+      allowEmpty: true,
+      confirmLabel: 'Save',
+    });
+    // Cancel leaves things as they are: the player is already marked, just without a new reason.
+    if (note !== null) controller.setStatus(playerId, status, note);
+    await afterOverlayCloses();
+    setSheet((current) => (current && current.playerId === playerId ? { playerId, visible: true } : current));
+  };
+
+  const changeStatus = (status: GamePlayerStatus) => {
+    if (!sheet) return;
+    const player = find(sheet.playerId);
+    if (!player || player.status === status) return;
+    // Saved straight away, so the choice sticks even if the coach skips the question that follows.
+    controller.setStatus(sheet.playerId, status, status === 'active' ? '' : player.statusNote);
+    if (status !== 'active') void askReason(sheet.playerId, status);
+  };
+
+  const editReason = () => {
+    const player = sheet ? find(sheet.playerId) : null;
+    if (player && player.status !== 'active') void askReason(player.playerId, player.status);
+  };
+
+  const editPlayer = () => {
+    const teamId = controller.getSnapshot().detail?.team.id;
+    if (!sheet || !teamId) return;
+    setSheet({ ...sheet, visible: false });
+    router.push({ pathname: '/team/[teamId]/player/[playerId]', params: { teamId, playerId: sheet.playerId } });
+  };
+
+  return {
+    playerId: sheet?.playerId ?? null,
+    visible: sheet?.visible ?? false,
+    open,
+    close,
+    adjust,
+    changeStatus,
+    editReason,
+    editPlayer,
+  };
+}
