@@ -71,6 +71,13 @@ export function fieldHint(
   return { text: `Your field holds ${fieldSize}. Pick ${fieldSize - selected} more to fill it.`, tone: 'neutral' };
 }
 
+/**
+ * How long a routine "saved" / "deleted" confirmation stays up. Shorter than
+ * the kit's default: it only confirms what the coach just did, and it should
+ * be gone again before the next thing is tapped.
+ */
+export const BRIEF_TOAST_MS = 2200;
+
 /** The message of a failed database call, or a friendly fallback. */
 export function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'Something went wrong. Please try again.';

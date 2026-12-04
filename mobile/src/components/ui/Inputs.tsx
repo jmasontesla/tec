@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import {
   Platform,
   Pressable,
@@ -7,7 +7,9 @@ import {
   TextInput,
   View,
   type StyleProp,
+  type TextInputInstance,
   type TextInputProps,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
 
@@ -22,7 +24,7 @@ import { Icon, type IconName } from './Icon';
 // TextField
 // ---------------------------------------------------------------------------
 
-export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
+export interface TextFieldProps extends Omit<TextInputProps, 'style' | 'ref'> {
   /** Label shown above the input. */
   label?: string;
   /** Helper text shown under the input. */
@@ -31,10 +33,24 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   error?: string | null;
   /** Extra style for the outer container. */
   containerStyle?: StyleProp<ViewStyle>;
+  /** Extra style for the input itself (for example centred text for a jersey number). */
+  inputStyle?: StyleProp<TextStyle>;
+  /** To focus the field from code: `ref.current?.focus()`. */
+  ref?: Ref<TextInputInstance>;
 }
 
 /** A labelled text input with helper / error text. */
-export function TextField({ label, help, error, containerStyle, onFocus, onBlur, ...input }: TextFieldProps) {
+export function TextField({
+  label,
+  help,
+  error,
+  containerStyle,
+  inputStyle,
+  ref,
+  onFocus,
+  onBlur,
+  ...input
+}: TextFieldProps) {
   const { colors, scheme } = useTheme();
   const [focused, setFocused] = useState(false);
   const borderColor = error ? colors.danger : focused ? colors.primary : colors.borderStrong;
@@ -46,6 +62,7 @@ export function TextField({ label, help, error, containerStyle, onFocus, onBlur,
         </AppText>
       ) : null}
       <TextInput
+        ref={ref}
         placeholderTextColor={colors.textTertiary}
         selectionColor={colors.primary}
         keyboardAppearance={scheme}
@@ -72,6 +89,7 @@ export function TextField({ label, help, error, containerStyle, onFocus, onBlur,
             paddingHorizontal: focused || error ? Spacing.md - 1 : Spacing.md,
           },
           input.multiline ? styles.multiline : null,
+          inputStyle,
         ]}
       />
       {error ? (
@@ -194,7 +212,10 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const { colors } = useTheme();
   return (
-    <View style={[styles.segments, { backgroundColor: colors.surfaceAlt }, style]} accessibilityRole="tablist">
+    <View
+      style={[styles.segments, { backgroundColor: colors.surfaceAlt }, style]}
+      accessibilityRole="tablist"
+      testID={testID}>
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -208,6 +229,9 @@ export function SegmentedControl<T extends string>({
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
+            // react-native-web does not turn accessibilityState into ARIA attributes.
+            aria-selected={selected}
+            hitSlop={{ top: 4, bottom: 4 }}
             accessibilityLabel={option.count != null ? `${option.label}, ${option.count}` : option.label}
             testID={testID ? `${testID}-${option.value}` : undefined}
             style={[
@@ -270,6 +294,7 @@ export function Chip({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ selected, disabled }}
+      aria-pressed={selected}
       testID={testID}
       style={({ pressed }) => [
         styles.chip,
@@ -312,6 +337,7 @@ export function SwitchRow({ title, subtitle, value, onValueChange, icon, divider
       onPress={() => onValueChange(!value)}
       accessibilityRole="switch"
       accessibilityState={{ checked: value }}
+      aria-checked={value}
       accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
       testID={testID}
       style={[
@@ -366,7 +392,7 @@ const styles = StyleSheet.create({
   },
   segment: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -378,6 +404,8 @@ const styles = StyleSheet.create({
   },
   chip: {
     minHeight: 38,
+    minWidth: MIN_TOUCH,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

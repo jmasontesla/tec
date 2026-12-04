@@ -4,7 +4,7 @@
  * that becomes a PDF.
  */
 import { APP_NAME } from '@/constants/app';
-import { formatGameDate } from '@/lib/dates';
+import { formatClock, formatGameDate, todayISO } from '@/lib/dates';
 
 import { byNumber, capitalize, formatCount, gameTotals, progressFor, shortPeriodLabel } from './stats';
 import type { GameDetail, GamePlayer } from './types';
@@ -41,6 +41,8 @@ export interface GameReport {
   allMet: boolean;
   isFinal: boolean;
   headline: string;
+  /** ok = everyone met the minimum, warn = someone is short, info = nothing to judge. */
+  headlineTone: 'ok' | 'warn' | 'info';
   notes: string;
 }
 
@@ -92,16 +94,26 @@ export function buildGameReport(detail: GameDetail): GameReport {
   const opponent = game.opponent.trim();
   const title = opponent ? `${team.name} vs ${opponent}` : team.name;
 
+  const minimum = formatCount(game.minPlays, game.unitSingular, game.unitPlural);
   let headline: string;
-  if (totals.eligible === 0) headline = 'No players were counted in this game.';
-  else if (totals.allMet) {
-    headline = `All ${totals.eligible} players met the minimum of ${formatCount(game.minPlays, game.unitSingular, game.unitPlural)}.`;
+  let headlineTone: GameReport['headlineTone'];
+  if (totals.eligible === 0) {
+    headline = 'No players were counted in this game.';
+    headlineTone = 'info';
+  } else if (game.minPlays <= 0) {
+    headline = 'No minimum was set for this game.';
+    headlineTone = 'info';
+  } else if (totals.allMet) {
+    headline =
+      totals.eligible === 1
+        ? `The one player counted met the minimum of ${minimum}.`
+        : `All ${totals.eligible} players met the minimum of ${minimum}.`;
+    headlineTone = 'ok';
   } else {
-    headline = `${totals.met} of ${totals.eligible} players met the minimum of ${formatCount(
-      game.minPlays,
-      game.unitSingular,
-      game.unitPlural
-    )}. ${totals.short} ${totals.short === 1 ? 'is' : 'are'} short.`;
+    headline = `${totals.met} of ${totals.eligible} ${totals.eligible === 1 ? 'player' : 'players'} met the minimum of ${minimum}. ${
+      totals.short
+    } ${totals.short === 1 ? 'is' : 'are'} short.`;
+    headlineTone = 'warn';
   }
 
   return {
@@ -121,8 +133,14 @@ export function buildGameReport(detail: GameDetail): GameReport {
     allMet: totals.allMet,
     isFinal: game.status === 'final',
     headline,
+    headlineTone,
     notes: game.notes.trim(),
   };
+}
+
+/** "8 plays", or "none" for a game that is only being counted. */
+function minimumLabel(r: GameReport, game: GameDetail['game']): string {
+  return r.minPlays > 0 ? formatCount(r.minPlays, game.unitSingular, game.unitPlural) : 'none';
 }
 
 function playerLabel(row: Pick<ReportRow, 'number' | 'name'>): string {
@@ -136,7 +154,7 @@ export function reportText(detail: GameDetail): string {
   const lines: string[] = [];
   lines.push(`${r.title} - ${r.dateLabel}`);
   lines.push(
-    `Minimum: ${formatCount(r.minPlays, game.unitSingular, game.unitPlural)} | ${capitalize(game.unitPlural)} counted: ${r.totalPlays}${
+    `Minimum: ${minimumLabel(r, game)} | ${capitalize(game.unitPlural)} counted: ${r.totalPlays}${
       r.isFinal ? '' : ' (game in progress)'
     }`
   );
@@ -151,7 +169,7 @@ export function reportText(detail: GameDetail): string {
     for (const row of short) lines.push(`${playerLabel(row)}: ${row.total} of ${r.minPlays} (${row.statusLabel.toLowerCase()})`);
   }
   if (met.length) {
-    lines.push('', 'MET THE MINIMUM');
+    lines.push('', r.minPlays > 0 ? 'MET THE MINIMUM' : 'PLAYERS');
     for (const row of met) lines.push(`${playerLabel(row)}: ${row.total}`);
   }
   if (out.length) {
@@ -176,8 +194,13 @@ export function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+export interface ReportHtmlOptions {
+  /** When the sheet is being made (a timestamp). Printed in the footer; left out when not given. */
+  createdAt?: number;
+}
+
 /** A printable one-page sheet (letter / A4) with a signature block. */
-export function reportHtml(detail: GameDetail): string {
+export function reportHtml(detail: GameDetail, options: ReportHtmlOptions = {}): string {
   const r = buildGameReport(detail);
   const { game, team } = detail;
   const e = escapeHtml;
@@ -201,7 +224,8 @@ export function reportHtml(detail: GameDetail): string {
         `<td class="left name">${e(row.name)}</td>`,
         ...(showPeriods ? row.perPeriod.map((n) => `<td>${n || ''}</td>`) : []),
         ...(showAdjust ? [`<td>${row.adjustment > 0 ? `+${row.adjustment}` : row.adjustment || ''}</td>`] : []),
-        `<td class="total">${row.status === 'absent' ? '' : row.total}</td>`,
+        // An absent player's total is blank, unless they were counted before being marked absent.
+        `<td class="total">${row.status === 'absent' && row.total === 0 ? '' : row.total}</td>`,
         `<td class="left result ${row.status}">${e(row.statusLabel)}${row.note ? ` <span class="note">(${e(row.note)})</span>` : ''}</td>`,
       ];
       return `<tr>${cells.join('')}</tr>`;
@@ -209,12 +233,17 @@ export function reportHtml(detail: GameDetail): string {
     .join('\n');
 
   const facts = [
-    `Minimum: <b>${e(formatCount(r.minPlays, game.unitSingular, game.unitPlural))}</b>`,
+    `Minimum: <b>${e(minimumLabel(r, game))}</b>`,
     `${e(capitalize(game.unitPlural))} counted: <b>${r.totalPlays}</b>`,
     `Players counted: <b>${r.eligible}</b>`,
     ...(r.absent ? [`Absent: <b>${r.absent}</b>`] : []),
     ...(r.exempt ? [`Excused: <b>${r.exempt}</b>`] : []),
   ].join(' &nbsp;&middot;&nbsp; ');
+
+  const created =
+    options.createdAt === undefined
+      ? ''
+      : ` &middot; Report made ${e(formatGameDate(todayISO(new Date(options.createdAt))))} at ${e(formatClock(options.createdAt))}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -232,6 +261,7 @@ export function reportHtml(detail: GameDetail): string {
   .headline { font-size: 12pt; font-weight: 600; padding: 8px 10px; border-radius: 6px; margin: 0 0 6px; }
   .headline.ok { background: #E7F6EC; color: #14532D; }
   .headline.warn { background: #FEF3C7; color: #78350F; }
+  .headline.info { background: #F3F4F6; color: #1F2937; }
   .facts { color: #374151; margin: 0 0 12px; font-size: 10pt; }
   table { width: 100%; border-collapse: collapse; }
   th, td { border-bottom: 1px solid #E5E7EB; padding: 5px 6px; text-align: center; }
@@ -246,16 +276,16 @@ export function reportHtml(detail: GameDetail): string {
   .result.absent, .result.exempt { color: #6B7280; }
   .note { font-weight: 400; color: #6B7280; }
   .notes { margin-top: 12px; font-size: 10pt; white-space: pre-wrap; }
-  .sign { display: flex; gap: 24px; margin-top: 30px; page-break-inside: avoid; }
+  .sign { display: flex; gap: 20px; margin-top: 34px; page-break-inside: avoid; }
   .sign div { flex: 1; border-top: 1px solid #111827; padding-top: 4px; font-size: 9pt; color: #4B5563; }
-  .foot { margin-top: 16px; font-size: 8pt; color: #9CA3AF; }
+  .foot { margin-top: 16px; font-size: 8pt; color: #6B7280; line-height: 1.5; }
 </style>
 </head>
 <body>
   <div class="bar"></div>
   <h1>${e(r.title)}</h1>
   <p class="sub">${e(r.dateLabel)}${r.isFinal ? '' : ' &nbsp;&middot;&nbsp; Game in progress'}</p>
-  <p class="headline ${r.allMet || r.eligible === 0 ? 'ok' : 'warn'}">${e(r.headline)}</p>
+  <p class="headline ${r.headlineTone}">${e(r.headline)}</p>
   <p class="facts">${facts}</p>
   <table>
     <thead><tr>${head}</tr></thead>
@@ -266,9 +296,10 @@ ${body}
   ${r.notes ? `<p class="notes"><b>Notes:</b> ${e(r.notes)}</p>` : ''}
   <div class="sign">
     <div>Coach signature</div>
-    <div>Opposing coach / league official</div>
+    <div>Opposing coach</div>
+    <div>League official</div>
   </div>
-  <p class="foot">Tracked with ${e(APP_NAME)}</p>
+  <p class="foot">Tracked with ${e(APP_NAME)}${created}<br />This sheet is the team&#39;s own count. Your league&#39;s rules decide what counts.</p>
 </body>
 </html>`;
 }

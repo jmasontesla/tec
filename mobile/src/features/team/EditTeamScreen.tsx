@@ -13,7 +13,7 @@ import type { Team } from '@/domain/types';
 import { successFeedback } from '@/lib/haptics';
 
 import { useBackTo } from './navigation';
-import { attempt } from './roster';
+import { BRIEF_TOAST_MS, attempt } from './roster';
 import { LoadFailedScreen, LoadingScreen, TeamNotFoundScreen, useLastDefined } from './States';
 import { TeamForm, TeamFormFooter, useTeamForm } from './TeamForm';
 import { draftFromTeam } from './teamDraft';
@@ -41,6 +41,8 @@ function EditTeamForm({ team, onClosing }: { team: Team; onClosing: (closing: bo
   const games = useLiveQuery((d) => listGames(d, { teamId: team.id }), [team.id], ['games']);
   const form = useTeamForm(draftFromTeam(team), 'edit');
   const [busy, setBusy] = useState(false);
+  // The delete question names how much will be erased, so it waits for those numbers.
+  const countsLoading = players.loading || games.loading;
 
   const save = async () => {
     if (!form.valid || busy) return;
@@ -52,13 +54,13 @@ function EditTeamForm({ team, onClosing }: { team: Team; onClosing: (closing: bo
       return;
     }
     successFeedback();
-    toast({ message: 'Team saved', tone: 'success', icon: 'checkmark-circle' });
+    toast({ message: 'Team saved', tone: 'success', icon: 'checkmark-circle', duration: BRIEF_TOAST_MS });
     form.releaseGuard();
     goBack();
   };
 
   const remove = async () => {
-    if (busy) return;
+    if (busy || countsLoading) return;
     const playerCount = players.data?.length ?? 0;
     const gameList = games.data ?? [];
     const hasLiveGame = gameList.some((game) => game.status === 'live');
@@ -81,7 +83,7 @@ function EditTeamForm({ team, onClosing }: { team: Team; onClosing: (closing: bo
       toast({ message: result.message, tone: 'danger' });
       return;
     }
-    toast({ message: `Deleted ${team.name}`, icon: 'trash-outline' });
+    toast({ message: `Deleted ${team.name}`, icon: 'trash-outline', duration: BRIEF_TOAST_MS });
     form.releaseGuard();
     // Closes this screen and the team screen underneath it.
     router.dismissTo('/');
@@ -112,7 +114,7 @@ function EditTeamForm({ team, onClosing }: { team: Team; onClosing: (closing: bo
             icon="trash-outline"
             destructive
             chevron={false}
-            disabled={busy}
+            disabled={busy || countsLoading}
             onPress={remove}
             testID="team-delete"
           />

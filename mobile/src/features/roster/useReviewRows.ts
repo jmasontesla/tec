@@ -33,6 +33,6 @@ export interface ReviewRows {
  */
 export function useReviewRows(found: RosterParseResult, onTeam: readonly PlayerDraft[]): ReviewRows {
   const [state, dispatch] = useReducer(reviewReducer, found, initReview);
-  const statuses = reviewStatuses(state.rows, indexTeam(onTeam));
+  const statuses = reviewStatuses(state.rows, indexTeam(onTeam), state.offerRemoveNumbers);
   return { state, dispatch, statuses, summary: summarizeReview(state.rows, statuses) };
 }

@@ -61,6 +61,7 @@ export interface TeamBadgeProps {
 
 /** A coloured circle with the team's initials. */
 export function TeamBadge({ name, color, size = 44 }: TeamBadgeProps) {
+  const { scheme } = useTheme();
   const words = name.trim().split(/\s+/).filter(Boolean);
   const initials =
     words.length === 0
@@ -70,7 +71,12 @@ export function TeamBadge({ name, color, size = 44 }: TeamBadgeProps) {
         : (words[0][0] + words[1][0]).toUpperCase();
   return (
     <View
-      style={[styles.teamBadge, { width: size, height: size, borderRadius: size / 2, backgroundColor: color }]}
+      style={[
+        styles.teamBadge,
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: color },
+        // A dark team colour (black, navy) would melt into the dark background without an edge.
+        scheme === 'dark' && styles.teamBadgeEdge,
+      ]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
       <AppText color="#FFFFFF" weight="800" style={{ fontSize: size * 0.38, lineHeight: size * 0.5 }}>
@@ -123,5 +129,6 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   teamBadge: { alignItems: 'center', justifyContent: 'center' },
+  teamBadgeEdge: { borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.34)' },
   jersey: { borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
 });

@@ -1,8 +1,7 @@
-import { createContext, use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import { Animated, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createContext, use, useRef, useState, type ReactNode } from 'react';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
-import { MAX_CONTENT_WIDTH, Radius, Spacing, shadow, toneColors, type Tone } from '@/constants/theme';
+import { Radius, Spacing, shadow } from '@/constants/theme';
 import { useTheme } from '@/state/settings';
 
 import { AppText } from './AppText';
@@ -10,6 +9,9 @@ import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
 import { TextField } from './Inputs';
 import { Sheet } from './Sheet';
+import { ToastHost, ToastProvider, type ToastOptions } from './Toast';
+
+export type { ToastOptions } from './Toast';
 
 export interface ConfirmOptions {
   title: string;
@@ -53,17 +55,6 @@ export interface ChooseOptions<T> {
   options: readonly ChoiceOption<T>[];
 }
 
-export interface ToastOptions {
-  message: string;
-  tone?: Tone;
-  icon?: IconName;
-  /** Optional action button, e.g. "Undo". */
-  actionLabel?: string;
-  onAction?: () => void;
-  /** Milliseconds before the toast hides itself. Default 3500. */
-  duration?: number;
-}
-
 export interface Dialogs {
   /** Ask a yes/no question. Resolves true if the user confirms. */
   confirm(options: ConfirmOptions): Promise<boolean>;
@@ -73,7 +64,7 @@ export interface Dialogs {
   prompt(options: PromptOptions): Promise<string | null>;
   /** Show a list of actions to pick from. Resolves the chosen value, or null if dismissed. */
   choose<T>(options: ChooseOptions<T>): Promise<T | null>;
-  /** Show a brief message at the bottom of the screen. */
+  /** Show a brief message at the top of the screen. */
   toast(options: ToastOptions | string): void;
 }
 
@@ -92,33 +83,43 @@ export function useDialogs(): Dialogs {
   return use(DialogContext);
 }
 
-type Active =
+type Request =
   | { kind: 'confirm'; options: ConfirmOptions; resolve: (v: boolean) => void }
   | { kind: 'prompt'; options: PromptOptions; resolve: (v: string | null) => void }
   | { kind: 'choose'; options: ChooseOptions<unknown>; resolve: (v: unknown) => void };
+
+/** `id` makes every dialog a fresh component, so one prompt never shows what was typed into the last. */
+type Active = Request & { id: number };
 
 /**
  * Hosts confirm / prompt / choice dialogs and toasts for the whole app, with
  * one consistent look on iOS, Android and web. Mount once near the root.
  */
 export function DialogProvider({ children }: { children: ReactNode }) {
-  const [active, setActive] = useState<Active | null>(null);
-  const [toast, setToast] = useState<(ToastOptions & { id: number }) | null>(null);
-  const queue = useRef<Active[]>([]);
-  const toastId = useRef(0);
+  return <ToastProvider>{(showToast) => <DialogHost showToast={showToast}>{children}</DialogHost>}</ToastProvider>;
+}
 
-  const open = (next: Active) => {
-    setActive((current) => {
-      if (current) {
-        queue.current.push(next);
-        return current;
-      }
-      return next;
-    });
+function DialogHost({ children, showToast }: { children: ReactNode; showToast: (options: ToastOptions) => void }) {
+  // The dialog on screen and the ones waiting behind it. Kept together in one state value so
+  // every change is a pure function of the previous one.
+  const [{ active }, setDialogs] = useState<{ active: Active | null; waiting: Active[] }>({ active: null, waiting: [] });
+  const lastId = useRef(0);
+
+  const open = (request: Request) => {
+    lastId.current += 1;
+    const next: Active = { ...request, id: lastId.current };
+    setDialogs((current) =>
+      current.active ? { active: current.active, waiting: [...current.waiting, next] } : { active: next, waiting: current.waiting }
+    );
   };
 
-  const close = () => {
-    setActive(queue.current.shift() ?? null);
+  /** Closes dialog `id` only: a second tap on its button must not also dismiss the next dialog in line. */
+  const close = (id: number) => {
+    setDialogs((current) => {
+      if (current.active?.id !== id) return current;
+      const [next, ...rest] = current.waiting;
+      return { active: next ?? null, waiting: rest };
+    });
   };
 
   const [api] = useState<Dialogs>(() => ({
@@ -136,11 +137,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
           resolve: resolve as (v: unknown) => void,
         })
       ),
-    toast: (options) => {
-      const normalized = typeof options === 'string' ? { message: options } : options;
-      toastId.current += 1;
-      setToast({ ...normalized, id: toastId.current });
-    },
+    toast: (options) => showToast(typeof options === 'string' ? { message: options } : options),
   }));
 
   return (
@@ -148,39 +145,49 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       {children}
       {active?.kind === 'confirm' ? (
         <ConfirmDialog
+          key={active.id}
           options={active.options}
           onDone={(value) => {
             active.resolve(value);
-            close();
+            close(active.id);
           }}
         />
       ) : null}
       {active?.kind === 'prompt' ? (
         <PromptDialog
+          key={active.id}
           options={active.options}
           onDone={(value) => {
             active.resolve(value);
-            close();
+            close(active.id);
           }}
         />
       ) : null}
       {active?.kind === 'choose' ? (
         <ChoiceSheet
+          key={active.id}
           options={active.options}
           onDone={(value) => {
             active.resolve(value);
-            close();
+            close(active.id);
           }}
         />
       ) : null}
-      {toast ? <ToastView key={toast.id} toast={toast} onHide={() => setToast((t) => (t?.id === toast.id ? null : t))} /> : null}
+      <ToastHost />
     </DialogContext>
   );
 }
 
+/** Two buttons side by side have room for about this many letters each on a small phone. */
+const SIDE_BY_SIDE_MAX = 12;
+
 function ConfirmDialog({ options, onDone }: { options: ConfirmOptions; onDone: (value: boolean) => void }) {
   const { colors } = useTheme();
   const single = options.cancelLabel === null;
+  const cancelLabel = options.cancelLabel ?? 'Cancel';
+  const confirmLabel = options.confirmLabel ?? 'OK';
+  // Long labels get a full-width button each (the confirming one on top) instead of being cut off.
+  const stacked = !single && Math.max(cancelLabel.length, confirmLabel.length) > SIDE_BY_SIDE_MAX;
   return (
     <Modal
       visible
@@ -197,21 +204,23 @@ function ConfirmDialog({ options, onDone }: { options: ConfirmOptions; onDone: (
           testID="confirm-dialog">
           <AppText variant="heading">{options.title}</AppText>
           {options.message ? <AppText color="textSecondary">{options.message}</AppText> : null}
-          <View style={styles.dialogButtons}>
+          <View style={stacked ? styles.dialogButtonsStacked : styles.dialogButtons}>
             {single ? null : (
               <Button
-                title={options.cancelLabel ?? 'Cancel'}
+                title={cancelLabel}
                 variant="secondary"
                 onPress={() => onDone(false)}
-                style={styles.dialogButton}
+                style={stacked ? undefined : styles.dialogButton}
+                fullWidth={stacked}
                 testID="confirm-cancel"
               />
             )}
             <Button
-              title={options.confirmLabel ?? 'OK'}
+              title={confirmLabel}
               variant={options.destructive ? 'danger' : 'primary'}
               onPress={() => onDone(true)}
-              style={styles.dialogButton}
+              style={stacked ? undefined : styles.dialogButton}
+              fullWidth={stacked}
               testID="confirm-ok"
             />
           </View>
@@ -317,56 +326,6 @@ function ChoiceSheet({ options, onDone }: { options: ChooseOptions<unknown>; onD
   );
 }
 
-/** The native animation driver does not exist in the browser build. */
-const NATIVE_DRIVER = Platform.OS !== 'web';
-
-function ToastView({ toast, onHide }: { toast: ToastOptions; onHide: () => void }) {
-  const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const [opacity] = useState(() => new Animated.Value(0));
-  const hide = useEffectEvent(onHide);
-
-  useEffect(() => {
-    Animated.timing(opacity, { toValue: 1, duration: 150, useNativeDriver: NATIVE_DRIVER }).start();
-    const timer = setTimeout(() => {
-      Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: NATIVE_DRIVER }).start(() => hide());
-    }, toast.duration ?? 3500);
-    return () => clearTimeout(timer);
-  }, [opacity, toast.duration]);
-
-  const tone = toast.tone ?? 'neutral';
-  const accent = tone === 'neutral' ? colors.surface : toneColors(colors, tone).solid;
-  return (
-    <Animated.View
-      pointerEvents="box-none"
-      style={[styles.toastWrap, { bottom: insets.bottom + Spacing.lg, opacity }]}
-      accessibilityLiveRegion="polite">
-      <View style={[styles.toast, shadow(colors, 2), { backgroundColor: colors.text }]} testID="toast">
-        {toast.icon ? <Icon name={toast.icon} size={20} color={accent} /> : null}
-        <AppText variant="label" color="bg" style={styles.toastText} numberOfLines={3}>
-          {toast.message}
-        </AppText>
-        {toast.actionLabel && toast.onAction ? (
-          <Pressable
-            onPress={() => {
-              toast.onAction?.();
-              onHide();
-            }}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel={toast.actionLabel}
-            testID="toast-action"
-            style={({ pressed }) => [styles.toastAction, { opacity: pressed ? 0.6 : 1 }]}>
-            <AppText variant="label" color="bg" weight="800" style={styles.toastActionText}>
-              {toast.actionLabel}
-            </AppText>
-          </Pressable>
-        ) : null}
-      </View>
-    </Animated.View>
-  );
-}
-
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
   dialog: {
@@ -377,6 +336,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   dialogButtons: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.sm },
+  dialogButtonsStacked: { flexDirection: 'column-reverse', gap: Spacing.sm, marginTop: Spacing.sm },
   dialogButton: { flex: 1 },
   choices: { gap: Spacing.sm, paddingBottom: Spacing.sm },
   choice: {
@@ -389,23 +349,4 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
   },
   choiceText: { flex: 1, gap: 2 },
-  toastWrap: {
-    position: 'absolute',
-    left: Spacing.lg,
-    right: Spacing.lg,
-    alignItems: 'center',
-  },
-  toast: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    maxWidth: MAX_CONTENT_WIDTH,
-    minHeight: 48,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  toastText: { flexShrink: 1 },
-  toastAction: { paddingLeft: Spacing.sm },
-  toastActionText: { textDecorationLine: 'underline' },
 });

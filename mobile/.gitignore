@@ -48,3 +48,5 @@ google-service-account*.json
 credentials.json
 *.keystore
 AuthKey_*.p8
+credentials/
+google-play-key*.json

@@ -70,6 +70,7 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: inactive, busy: loading }}
+      aria-busy={loading}
       testID={testID}
       style={({ pressed }) => [
         styles.base,
@@ -108,7 +109,7 @@ export interface IconButtonProps {
   onPress: () => void;
   /** Required: what the button does, for screen readers. */
   accessibilityLabel: string;
-  /** Icon size in points. The tap target is always at least 44pt. Default 24. */
+  /** Icon size in points. The tap target is always 48pt. Default 24. */
   size?: number;
   color?: string;
   /** Draw a soft filled circle behind the icon. */
@@ -169,8 +170,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   iconButton: {
-    width: 44,
-    height: 44,
+    width: MIN_TOUCH,
+    height: MIN_TOUCH,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',

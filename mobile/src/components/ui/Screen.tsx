@@ -5,13 +5,14 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MAX_CONTENT_WIDTH, Spacing } from '@/constants/theme';
+import { MAX_CONTENT_WIDTH, SHORT_WINDOW_HEIGHT, Spacing } from '@/constants/theme';
 import { useTheme } from '@/state/settings';
 
 import { AppText } from './AppText';
@@ -23,8 +24,9 @@ export interface ScreenProps {
   /** Smaller line under the title. */
   subtitle?: string;
   /**
-   * Leading header button. Default: a back arrow whenever there is a screen to
-   * go back to. Pass "close" for an X, or false to hide it (home screen).
+   * Leading header button. Default: a back arrow (it goes to the home screen when
+   * there is nothing to go back to, e.g. after opening a link straight to this
+   * screen). Pass "close" for an X, or false to hide it (home screen).
    */
   back?: boolean | 'close';
   /** Called instead of the default "go back" when the back / close button is pressed. */
@@ -35,7 +37,11 @@ export interface ScreenProps {
   scroll?: boolean;
   /** Apply the standard horizontal padding to the content. Default true. */
   padded?: boolean;
-  /** Pinned to the bottom of the screen, above the home indicator (primary action buttons). */
+  /**
+   * Pinned to the bottom of the screen, above the home indicator (primary action buttons).
+   * On a phone held sideways a scrolling screen puts it at the end of the content instead,
+   * so the little height there is goes to the content (and to the keyboard).
+   */
   footer?: ReactNode;
   /** Extra style for the content container. */
   contentStyle?: StyleProp<ViewStyle>;
@@ -67,8 +73,7 @@ export function Screen({
   const router = useRouter();
 
   const hasHeader = title !== undefined;
-  const canGoBack = router.canGoBack();
-  const showBack = back !== false && (canGoBack || onBack !== undefined || back === 'close');
+  const showBack = back !== false;
 
   const goBack = () => {
     if (onBack) onBack();
@@ -80,7 +85,10 @@ export function Screen({
     paddingLeft: (padded ? Spacing.lg : 0) + insets.left,
     paddingRight: (padded ? Spacing.lg : 0) + insets.right,
   };
-  const bottomGap = footer ? Spacing.lg : insets.bottom + Spacing.xxl;
+  const { height: windowHeight } = useWindowDimensions();
+  const footerInFlow = Boolean(footer) && scroll && windowHeight < SHORT_WINDOW_HEIGHT;
+  const footerPinned = Boolean(footer) && !footerInFlow;
+  const bottomGap = footerPinned ? Spacing.lg : insets.bottom + (footerInFlow ? Spacing.lg : Spacing.xxl);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]} testID={testID}>
@@ -120,9 +128,11 @@ export function Screen({
             style={styles.flex}
             contentContainerStyle={[styles.scrollContent, sidePadding, { paddingBottom: bottomGap }]}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
+            // In a browser any scroll counts as a drag, which would take the cursor out of the field being typed in.
+            keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
             showsVerticalScrollIndicator={false}>
             <View style={[styles.column, contentStyle]}>{children}</View>
+            {footerInFlow ? <View style={[styles.column, styles.footerInFlow]}>{footer}</View> : null}
           </ScrollView>
         ) : (
           <View style={[styles.flex, styles.center, sidePadding]}>
@@ -130,7 +140,7 @@ export function Screen({
           </View>
         )}
 
-        {footer ? (
+        {footerPinned ? (
           <View
             style={[
               styles.footer,
@@ -176,4 +186,5 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.md,
     alignItems: 'center',
   },
+  footerInFlow: { paddingTop: Spacing.xl },
 });

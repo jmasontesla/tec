@@ -16,6 +16,13 @@ export interface PlayerRowProps {
   chevron?: boolean;
   disabled?: boolean;
   divider?: boolean;
+  /**
+   * What a screen reader says for the row. Default: number, name and subtitle. Pass your
+   * own when the trailing element carries information (a "Short 2" badge, a count).
+   */
+  accessibilityLabel?: string;
+  /** Set for rows that work as a checkbox; see ListRow. */
+  checked?: boolean;
   testID?: string;
 }
 
@@ -31,6 +38,8 @@ export function PlayerRow({
   chevron,
   disabled,
   divider,
+  accessibilityLabel,
+  checked,
   testID,
 }: PlayerRowProps) {
   const spoken = number ? `Number ${number}, ${name || 'no name'}` : name || 'Unnamed player';
@@ -45,7 +54,8 @@ export function PlayerRow({
       chevron={chevron}
       disabled={disabled}
       divider={divider}
-      accessibilityLabel={subtitle ? `${spoken}, ${subtitle}` : spoken}
+      accessibilityLabel={accessibilityLabel ?? (subtitle ? `${spoken}, ${subtitle}` : spoken)}
+      checked={checked}
       testID={testID}
     />
   );

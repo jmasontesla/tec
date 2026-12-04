@@ -25,7 +25,7 @@ export function RosterTab({ players, onAddPlayer, onImport, onOpenPlayer }: Rost
           message="Scan your paper roster, paste a list, or add players one at a time."
           testID="roster-empty"
         />
-        {/* Our own buttons rather than EmptyState's, because these need testIDs. */}
+        {/* Our own buttons rather than EmptyState's: these stay centred on a tablet and both carry an icon. */}
         <View style={styles.emptyActions}>
           <Button
             title="Scan or import a roster"

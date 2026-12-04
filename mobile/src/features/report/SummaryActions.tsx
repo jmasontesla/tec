@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
@@ -14,6 +14,9 @@ import { isCancellation, messageOf } from './shareErrors';
 
 type Busy = 'pdf' | 'text' | 'print' | 'reopen' | 'delete';
 
+/** The navigator's name for the game-day screen (src/app/game/[gameId]/index.tsx). */
+const GAME_ROUTE = 'game/[gameId]/index';
+
 interface Props {
   detail: GameDetail;
   report: GameReport;
@@ -28,6 +31,7 @@ interface Props {
 export function SummaryActions({ detail, report, onLeaving }: Props) {
   const db = useDb();
   const router = useRouter();
+  const navigation = useNavigation();
   const { confirm, toast } = useDialogs();
   // One action at a time: the system only allows a single share / print dialog, and
   // a second tap while the first is opening would otherwise surface as an error.
@@ -50,7 +54,7 @@ export function SummaryActions({ detail, report, onLeaving }: Props) {
   const sharePdfReport = () =>
     share(
       'pdf',
-      () => sharePdf(reportHtml(detail), reportFileName(detail), report.title),
+      () => sharePdf(reportHtml(detail, { createdAt: Date.now() }), reportFileName(detail), report.title),
       'The PDF report could not be created. Please try again.'
     );
 
@@ -58,15 +62,17 @@ export function SummaryActions({ detail, report, onLeaving }: Props) {
     share(
       'text',
       async () => {
-        await shareText(reportText(detail), report.title);
-        // The browser build has no share sheet: the text goes to the clipboard instead, so say so.
-        if (isWeb) toast({ message: 'Copied. Paste it into a message or an email.', tone: 'success', icon: 'copy-outline' });
+        const result = await shareText(reportText(detail), report.title);
+        // Without a share sheet the text goes to the clipboard instead, so say so.
+        if (result === 'copied') {
+          toast({ message: 'Copied. Paste it into a message or an email.', tone: 'success', icon: 'copy-outline' });
+        }
       },
       isWeb ? 'The report could not be copied. Try Print instead.' : 'The report could not be shared. Please try again.'
     );
 
   const print = () =>
-    share('print', () => printHtml(reportHtml(detail)), 'The report could not be printed. Please try again.');
+    share('print', () => printHtml(reportHtml(detail, { createdAt: Date.now() })), 'The report could not be printed. Please try again.');
 
   const reopen = async () => {
     if (busy) return;
@@ -87,6 +93,19 @@ export function SummaryActions({ detail, report, onLeaving }: Props) {
     }
   };
 
+  /** After a delete: go to the team, leaving no screen of the deleted game behind in the history. */
+  const leaveDeletedGame = () => {
+    // The summary of a game in progress is opened from the game screen, which is then still open
+    // underneath and now shows a game that no longer exists. Close it too; otherwise "back" from
+    // the team would land on it.
+    const state = navigation.getState();
+    const below = state ? state.routes[state.index - 1] : undefined;
+    const belowParams = below?.params as { gameId?: unknown } | undefined;
+    if (below?.name === GAME_ROUTE && belowParams?.gameId === game.id) router.dismiss();
+    // Returns to the team screen if it is open underneath, otherwise swaps this screen for it.
+    router.dismissTo({ pathname: '/team/[teamId]', params: { teamId: game.teamId } });
+  };
+
   const remove = async () => {
     if (busy) return;
     const ok = await confirm({
@@ -101,7 +120,7 @@ export function SummaryActions({ detail, report, onLeaving }: Props) {
     try {
       await deleteGame(db, game.id);
       toast({ message: 'Game deleted', icon: 'trash-outline' });
-      router.dismissTo({ pathname: '/team/[teamId]', params: { teamId: game.teamId } });
+      leaveDeletedGame();
     } catch (error) {
       onLeaving(false);
       toast({ message: messageOf(error, 'The game could not be deleted.'), tone: 'danger', icon: 'alert-circle' });

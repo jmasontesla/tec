@@ -1,14 +1,18 @@
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { AppText, Banner, Button, Card, Icon, ListRow, useDialogs } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { MAX_CONTENT_WIDTH, Spacing } from '@/constants/theme';
 
 import { Notice } from './Notice';
 import { NUMBER_COLUMN_WIDTH, ROW_INSET, ReviewRowView } from './ReviewRowView';
 import { numbersSnapshot, rowLabel, type ReviewRow } from './reviewModel';
 import { useKeepFocusedVisible } from './useKeepFocusedVisible';
 import type { ReviewRows } from './useReviewRows';
+
+// Dragging the list puts the keyboard away on a phone. In a browser the same setting takes the
+// cursor out of the field on *any* scroll - including the one that brings the field into view.
+const DISMISS_KEYBOARD = Platform.OS === 'web' ? 'none' : 'on-drag';
 
 export interface ReviewListProps {
   review: ReviewRows;
@@ -22,8 +26,14 @@ export interface ReviewListProps {
 export function ReviewList({ review, teamName }: ReviewListProps) {
   const { state, dispatch, statuses, summary } = review;
   const { toast } = useDialogs();
-  const keep = useKeepFocusedVisible();
+  const { viewportRef, scrollRef, keyboardOverlap, onScroll, onViewportLayout, onFieldFocus, onFieldBlur } =
+    useKeepFocusedVisible();
   const [skippedOpen, setSkippedOpen] = useState(false);
+  const { width } = useWindowDimensions();
+  // On a phone the list runs edge to edge and brings its own side margin. On a tablet the screen
+  // already centres it in a column, so the margin shrinks to nothing and the rows line up with the
+  // button underneath.
+  const sideMargin = Math.max(0, Math.min(Spacing.lg, Spacing.lg - (width - MAX_CONTENT_WIDTH) / 2));
 
   // One identity for the life of the list: the memoised rows compare this prop.
   const removeRow = useCallback(
@@ -35,7 +45,7 @@ export function ReviewList({ review, teamName }: ReviewListProps) {
         message: `Removed ${rowLabel(row, index)}`,
         actionLabel: 'Undo',
         onAction: () => dispatch({ type: 'insert', row, index }),
-        duration: 5000,
+        duration: 4500,
       });
     },
     [dispatch, toast]
@@ -55,18 +65,23 @@ export function ReviewList({ review, teamName }: ReviewListProps) {
   const skippedCount = state.skipped.length;
 
   return (
-    <View ref={keep.viewportRef} style={styles.viewport} onLayout={keep.onViewportLayout}>
+    <View ref={viewportRef} style={styles.viewport} onLayout={onViewportLayout}>
       <ScrollView
-        ref={keep.scrollRef}
-        onScroll={keep.onScroll}
+        ref={scrollRef}
+        onScroll={onScroll}
         scrollEventThrottle={16}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingHorizontal: sideMargin },
+          // Room to scroll the last rows out from under a keyboard that covers the list.
+          keyboardOverlap > 0 ? { paddingBottom: Spacing.xxl + keyboardOverlap } : null,
+        ]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={DISMISS_KEYBOARD}
         showsVerticalScrollIndicator={false}
         testID="review-list">
         <AppText color="textSecondary">
-          Fix anything that was read wrong. Nothing is added to {teamName} until you tap the button at the bottom.
+          Fix anything that looks wrong. Nothing is added to {teamName} until you tap Add.
         </AppText>
 
         {summary.flagged > 0 ? (
@@ -74,7 +89,7 @@ export function ReviewList({ review, teamName }: ReviewListProps) {
             tone="warning"
             icon="alert-circle"
             title={summary.flagged === 1 ? '1 row needs a look' : `${summary.flagged} rows need a look`}
-            message="They are highlighted in the list."
+            message={summary.flagged === 1 ? 'It is highlighted in the list.' : 'They are highlighted in the list.'}
             testID="review-flagged"
           />
         ) : null}
@@ -86,7 +101,7 @@ export function ReviewList({ review, teamName }: ReviewListProps) {
             title={
               summary.onTeam === 1 ? '1 player is already on the team' : `${summary.onTeam} players are already on the team`
             }
-            message="They are left out, so nobody is added twice."
+            message={summary.onTeam === 1 ? 'That row is left out, so nobody is added twice.' : 'Those rows are left out, so nobody is added twice.'}
             testID="review-on-team"
           />
         ) : null}
@@ -96,7 +111,7 @@ export function ReviewList({ review, teamName }: ReviewListProps) {
             tone="warning"
             icon="list"
             title="These look like list numbers (1, 2, 3 ...), not jersey numbers."
-            message="Remove them if the page was simply numbered. You can type the real jersey numbers later."
+            message="You can add the real jersey numbers afterwards."
             testID="review-sequential">
             <Button
               title="Remove numbers"
@@ -145,8 +160,8 @@ export function ReviewList({ review, teamName }: ReviewListProps) {
                 autoFocus={row.id === state.focusRowId}
                 dispatch={dispatch}
                 onRemove={removeRow}
-                onFieldFocus={keep.onFieldFocus}
-                onFieldBlur={keep.onFieldBlur}
+                onFieldFocus={onFieldFocus}
+                onFieldBlur={onFieldBlur}
               />
             );
           })}
@@ -205,7 +220,6 @@ export function ReviewList({ review, teamName }: ReviewListProps) {
 const styles = StyleSheet.create({
   viewport: { flex: 1 },
   content: {
-    paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xxl,
     gap: Spacing.md,

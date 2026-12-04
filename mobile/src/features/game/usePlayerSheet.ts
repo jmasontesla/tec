@@ -59,7 +59,14 @@ export function usePlayerSheet(controller: GameSessionController) {
       confirmLabel: 'Save',
     });
     // Cancel leaves things as they are: the player is already marked, just without a new reason.
-    if (note !== null) controller.setStatus(playerId, status, note);
+    if (note !== null) {
+      const current = find(playerId);
+      // Saving a status always takes the player off the field. When only the reason of an excused
+      // player is being changed, someone who is playing right now must stay on.
+      const keepOnField = status === 'exempt' && current?.status === 'exempt' && current.onField;
+      controller.setStatus(playerId, status, note);
+      if (keepOnField) controller.setOnField([playerId], true);
+    }
     await afterOverlayCloses();
     setSheet((current) => (current && current.playerId === playerId ? { playerId, visible: true } : current));
   };

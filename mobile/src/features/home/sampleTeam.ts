@@ -6,7 +6,7 @@ import type { AppDatabase } from '@/db/database';
 import { createGame, finishGame, recordPlay, setPeriod, setPlayerStatus } from '@/db/repos/games';
 import { saveLineup } from '@/db/repos/lineups';
 import { addPlayers } from '@/db/repos/players';
-import { createTeam } from '@/db/repos/teams';
+import { createTeam, deleteTeam } from '@/db/repos/teams';
 import { TEAM_COLORS } from '@/constants/theme';
 import { getSportPreset } from '@/domain/sports';
 import type { ID, Team } from '@/domain/types';
@@ -54,20 +54,31 @@ export async function createSampleTeam(db: AppDatabase): Promise<SampleTeamResul
     periodName: preset.periodName,
     periodCount: preset.periodCount,
   });
-  const players = await addPlayers(db, team.id, SAMPLE_PLAYERS);
+  try {
+    return { team, gameId: await fillSampleTeam(db, team.id) };
+  } catch (error) {
+    // Do not leave a half-built team in the list. If even the clean-up fails, the first error is the one to report.
+    await deleteTeam(db, team.id).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Roster, two lineups and one finished game. Returns the game's id. */
+async function fillSampleTeam(db: AppDatabase, teamId: ID): Promise<ID> {
+  const players = await addPlayers(db, teamId, SAMPLE_PLAYERS);
   const ids = players.map((p) => p.id);
 
   const offense = ids.slice(0, 11);
   const defense = ids.slice(5, 16);
-  await saveLineup(db, { teamId: team.id, name: 'Offense', playerIds: offense });
-  await saveLineup(db, { teamId: team.id, name: 'Defense', playerIds: defense });
+  await saveLineup(db, { teamId, name: 'Offense', playerIds: offense });
+  await saveLineup(db, { teamId, name: 'Defense', playerIds: defense });
 
   // A finished game from yesterday: one player absent, one excused, and the three
   // defense-only players left two plays short of the minimum.
   const absent = ids[15];
   const excused = ids[13];
   const game = await createGame(db, {
-    teamId: team.id,
+    teamId,
     opponent: 'Sample Bears',
     gameDate: shiftISODate(todayISO(), -1),
     absentPlayerIds: [absent],
@@ -85,5 +96,5 @@ export async function createSampleTeam(db: AppDatabase): Promise<SampleTeamResul
     }
   }
   await finishGame(db, game.id);
-  return { team, gameId: game.id };
+  return game.id;
 }

@@ -4,7 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { GameDetailsSheet } from '@/components/GameDetailsSheet';
 import { AppText, Badge, Card, EmptyState, IconButton, Screen, Section, TeamBadge, useDialogs } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { MIN_TOUCH, Spacing } from '@/constants/theme';
 import { useDb, useLiveQuery } from '@/db/provider';
 import { getGameDetail, updateGame, type GamePatch } from '@/db/repos/games';
 import { buildGameReport } from '@/domain/report';
@@ -18,7 +18,7 @@ import { messageOf } from './shareErrors';
 import { SummaryActions } from './SummaryActions';
 import { SummaryHeadline } from './SummaryHeadline';
 import { SummaryPlayerList } from './SummaryPlayerList';
-import { groupRows } from './summaryModel';
+import { groupRows, metListTitle } from './summaryModel';
 
 /** What the coach looks at after the game and hands to the league. */
 export function SummaryScreen({ gameId }: { gameId: string }) {
@@ -28,11 +28,21 @@ export function SummaryScreen({ gameId }: { gameId: string }) {
   // True from the moment "Delete game" is confirmed, so the screen does not flash "not found" on the way out.
   const [leaving, setLeaving] = useState(false);
 
+  // Passing a handler keeps the back arrow on screen when this is the only screen open (a link, or a
+  // page reload in the browser build); there it leads home instead of nowhere.
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
+  // Returns to the home screen that is already open underneath when there is one, rather than
+  // stacking a second copy of it on top.
+  const goHome = () => router.dismissTo('/');
+
   if (query.data) return <Summary detail={query.data} onLeaving={setLeaving} />;
 
   if (query.loading || leaving) {
     return (
-      <Screen title="Game summary" testID="summary-screen">
+      <Screen title="Game summary" onBack={goBack} testID="summary-screen">
         <View style={styles.loading} testID="summary-loading">
           <ActivityIndicator size="large" color={colors.primary} />
           <AppText color="textSecondary">{leaving ? 'Deleting the game...' : 'Loading the game...'}</AppText>
@@ -43,7 +53,7 @@ export function SummaryScreen({ gameId }: { gameId: string }) {
 
   if (query.error) {
     return (
-      <Screen title="Game summary" testID="summary-screen">
+      <Screen title="Game summary" onBack={goBack} testID="summary-screen">
         <EmptyState
           icon="alert-circle-outline"
           title="This game could not be opened"
@@ -52,7 +62,7 @@ export function SummaryScreen({ gameId }: { gameId: string }) {
           actionIcon="refresh"
           onAction={query.reload}
           secondaryLabel="Back to home"
-          onSecondary={() => router.replace('/')}
+          onSecondary={goHome}
           testID="summary-error"
         />
       </Screen>
@@ -60,14 +70,14 @@ export function SummaryScreen({ gameId }: { gameId: string }) {
   }
 
   return (
-    <Screen title="Game summary" testID="summary-screen">
+    <Screen title="Game summary" onBack={goBack} testID="summary-screen">
       <EmptyState
         icon="search-outline"
         title="This game is not here any more"
         message="It may have been deleted, or its team may have been removed."
         actionLabel="Back to home"
         actionIcon="home-outline"
-        onAction={() => router.replace('/')}
+        onAction={goHome}
         testID="summary-not-found"
       />
     </Screen>
@@ -106,39 +116,50 @@ function Summary({ detail, onLeaving }: { detail: GameDetail; onLeaving: (leavin
     router.dismissTo({ pathname: '/game/[gameId]', params: { gameId: game.id } });
   };
 
+  // Keeps the back arrow on screen when the summary is the only screen open (a link, or a page
+  // reload in the browser build): a finished game's summary would otherwise have no way out.
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/team/[teamId]', params: { teamId: game.teamId } });
+  };
+
   const openPlayer = (id: string) => setPlayer({ id, open: true });
 
   return (
     <Screen
       title="Game summary"
       subtitle={`${report.title} · ${report.dateLabel}`}
+      onBack={goBack}
       headerRight={
         <IconButton
           icon="create-outline"
           onPress={() => setEditing(true)}
           accessibilityLabel="Edit game details"
+          style={styles.headerButton}
           testID="summary-edit"
         />
       }
       testID="summary-screen">
-      {/* The header's one-line subtitle is cut short on small phones, so the full names are repeated here. */}
+      {/* The header's one-line subtitle is cut short on small phones, so the full names are repeated
+          here, on as many lines as they need. The status sits under them, beside the date, so that it
+          does not take width away from the names. */}
       <View style={styles.identity} testID="summary-game">
         <TeamBadge name={team.name} color={team.color} size={48} />
         <View style={styles.identityText}>
-          <AppText variant="heading" numberOfLines={3}>
-            {report.title}
-          </AppText>
-          <AppText variant="label" color="textSecondary">
-            {report.dateLabel}
-          </AppText>
+          <AppText variant="heading">{report.title}</AppText>
+          <View style={styles.identityMeta}>
+            <AppText variant="label" color="textSecondary">
+              {report.dateLabel}
+            </AppText>
+            <Badge
+              label={report.isFinal ? 'Final' : 'In progress'}
+              tone={report.isFinal ? 'neutral' : 'primary'}
+              solid={!report.isFinal}
+              style={styles.center}
+              testID="summary-status"
+            />
+          </View>
         </View>
-        <Badge
-          label={report.isFinal ? 'Final' : 'In progress'}
-          tone={report.isFinal ? 'neutral' : 'primary'}
-          solid={!report.isFinal}
-          style={styles.center}
-          testID="summary-status"
-        />
       </View>
 
       {report.isFinal ? null : (
@@ -160,7 +181,7 @@ function Summary({ detail, onLeaving }: { detail: GameDetail; onLeaving: (leavin
         onSelect={openPlayer}
       />
       <SummaryPlayerList
-        title="Met the minimum"
+        title={metListTitle(report)}
         idPrefix="summary-met"
         rows={groups.met}
         report={report}
@@ -216,13 +237,16 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     paddingVertical: Spacing.xxxl * 2,
   },
+  // The kit's icon button is 44pt; here it gets the full 48pt the app asks of every tap target.
+  headerButton: { width: MIN_TOUCH, height: MIN_TOUCH },
   identity: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: Spacing.md,
     paddingHorizontal: Spacing.xs,
     paddingBottom: Spacing.lg,
   },
-  identityText: { flex: 1, gap: Spacing.xxs },
+  identityText: { flex: 1, gap: Spacing.xs },
+  identityMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.sm },
   center: { alignSelf: 'center' },
 });

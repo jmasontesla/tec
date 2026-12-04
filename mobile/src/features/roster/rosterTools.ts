@@ -6,7 +6,7 @@
 import type { AppDatabase } from '@/db/database';
 import { cleanDraft, insertPlayerTx } from '@/db/repos/players';
 import { insertTeamTx } from '@/db/repos/teams';
-import type { SharedRoster } from '@/domain/rosterShare';
+import { ROSTER_SHARE_PREFIX, type SharedRoster } from '@/domain/rosterShare';
 import { getSportPreset } from '@/domain/sports';
 import { formatCount } from '@/domain/stats';
 import type { CountingRules, Player, PlayerDraft, Team } from '@/domain/types';
@@ -117,4 +117,55 @@ export function createTeamFromShare(db: AppDatabase, roster: SharedRoster): Prom
     }
     return { team, added };
   });
+}
+
+/**
+ * Where the `{ ... }` that opens at or after `from` ends (the index just past
+ * its closing brace), or -1 when the text does not hold one complete object
+ * there. Braces inside quoted text - a team called "The {A} Team" - do not count.
+ */
+function endOfObject(text: string, from: number): number {
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"') {
+      if (depth === 0) return -1;
+      quoted = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+      if (depth < 0) return -1;
+    } else if (depth === 0 && ch.trim() !== '') {
+      // Something other than "{" follows the prefix: not a code.
+      return -1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Pick the team code out of whatever was pasted. Coaches often paste the whole
+ * message ("Here is the roster: MPT1:{...} see you Saturday :}"), so everything
+ * before the code and after the brace that closes it is ignored - whatever the
+ * rest of the message contains.
+ */
+export function extractTeamCode(text: string): string {
+  const first = text.indexOf(ROSTER_SHARE_PREFIX);
+  if (first < 0) return text.trim();
+  // The prefix can also turn up in the message itself ("the code starts with MPT1: ..."),
+  // so take the first place where a complete code follows it.
+  for (let start = first; start >= 0; start = text.indexOf(ROSTER_SHARE_PREFIX, start + 1)) {
+    const end = endOfObject(text, start + ROSTER_SHARE_PREFIX.length);
+    if (end > 0) return text.slice(start, end);
+  }
+  // Cut short or damaged: hand over what there is, and the reader will turn it down.
+  return text.slice(first).trim();
 }

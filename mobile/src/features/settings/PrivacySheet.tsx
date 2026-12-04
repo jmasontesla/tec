@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Icon, Sheet, type IconName } from '@/components/ui';
 import { APP_NAME } from '@/constants/app';
@@ -11,10 +11,19 @@ const POINTS: readonly { icon: IconName; text: string }[] = [
   { icon: 'eye-off-outline', text: 'No ads and no tracking.' },
   {
     icon: 'phone-portrait-outline',
-    text: `Nothing leaves this ${DEVICE_WORD} unless you share it: a report, a roster or a backup that you choose to send.`,
+    text: `Your teams, players and games never leave this ${DEVICE_WORD} unless you share them: a report, a roster or a backup that you choose to send.`,
   },
   { icon: 'camera-outline', text: 'The camera is used only when you scan a roster or a team code.' },
   { icon: 'image-outline', text: `Roster photos are read on this ${DEVICE_WORD} and are not kept.` },
+  // Only true of the Android build, which reads photos with Google's ML Kit (see store/privacy-policy.md).
+  ...(Platform.OS === 'android'
+    ? [
+        {
+          icon: 'hardware-chip-outline' as const,
+          text: 'The part that reads roster photos comes from Google. It sends Google basic technical details about how it is running (such as the phone model), never your photos or your rosters.',
+        },
+      ]
+    : []),
 ];
 
 /** "Privacy": what the app does and does not do with a team's information, in plain words. */

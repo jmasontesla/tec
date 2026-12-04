@@ -25,7 +25,8 @@ MinPlay, there are no accounts, and **we never receive, see, or store your teams
 ## What we do not do
 
 - We do not collect personal information.
-- We do not use advertising, analytics, or tracking tools, and we do not track you across apps or websites.
+- We do not show advertising, we do not track you across apps or websites, and we run no analytics of our own.
+  The one piece of Google software in the Android app is described under "Text recognition on Android" below.
 - We do not sell or share information with anyone.
 
 ## Camera and photos

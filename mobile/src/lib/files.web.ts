@@ -47,20 +47,34 @@ export async function printHtml(html: string): Promise<void> {
   setTimeout(() => frame.remove(), 60_000);
 }
 
-export async function sharePdf(html: string): Promise<void> {
+/** The browser has no share sheet for a PDF: open the print dialog, which offers "Save as PDF". */
+export async function sharePdf(html: string, _filename?: string, _dialogTitle?: string): Promise<void> {
   await printHtml(html);
 }
 
-export async function shareText(text: string, title?: string): Promise<void> {
+/** What happened to the text: handed to another app, put on the clipboard, or the user backed out. */
+export type ShareTextResult = 'shared' | 'copied' | 'cancelled';
+
+/**
+ * Share a short piece of plain text. Uses the browser's share sheet where there is one,
+ * otherwise copies the text. Throws when the browser can do neither.
+ */
+export async function shareText(text: string, title?: string): Promise<ShareTextResult> {
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
       await navigator.share({ text, title });
-      return;
-    } catch {
-      // fall through to the clipboard
+      return 'shared';
+    } catch (error) {
+      // Closing the share sheet is a decision, not a failure: do not copy behind the user's back.
+      if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
+      // Anything else (sharing not allowed here): fall through to the clipboard.
     }
   }
-  await navigator.clipboard?.writeText(text);
+  if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
+    throw new Error('This browser cannot share or copy text.');
+  }
+  await navigator.clipboard.writeText(text);
+  return 'copied';
 }
 
 export interface PickedFile {
@@ -77,3 +91,9 @@ export async function pickTextFile(): Promise<PickedFile | null> {
 }
 
 export const canShareFiles = false;
+
+/** The browser build keeps no temporary files. */
+export function clearScanLeftovers(): void {}
+
+/** The browser build keeps no temporary files. */
+export function clearTempFiles(): void {}

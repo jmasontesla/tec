@@ -13,8 +13,8 @@ const STEPS: readonly Step[] = [
   {
     title: 'Start a game',
     detail:
-      'Mark anyone who isn’t there as absent. A player who is there but can’t play can be marked excused. ' +
-      'Neither counts toward the minimum.',
+      'Mark anyone who isn’t there as absent, and anyone who can’t play as excused. Neither counts toward ' +
+      'the minimum.',
   },
   {
     title: 'Check who’s on the field',

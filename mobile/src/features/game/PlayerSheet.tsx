@@ -74,11 +74,13 @@ function Details({ player, game, periodCounts, onAdjust, onStatusChange, onEditR
   const who = firstName(player.name) || 'this player';
 
   const verdict =
-    player.status === 'active'
-      ? progress.remaining > 0
-        ? standingWords(player, progress)
-        : 'met the minimum'
-      : `${standingWords(player, progress)} - not counted against the minimum`;
+    player.status === 'absent'
+      ? 'absent from this game'
+      : player.status === 'exempt'
+        ? 'excused from the minimum'
+        : progress.remaining > 0
+          ? standingWords(player, progress)
+          : 'met the minimum';
   const verdictIcon: IconName =
     player.status !== 'active' ? 'remove-circle-outline' : progress.remaining > 0 ? 'alert-circle' : 'checkmark-circle';
 
@@ -134,7 +136,7 @@ function Details({ player, game, periodCounts, onAdjust, onStatusChange, onEditR
           />
         </View>
         <AppText variant="caption" color="textSecondary" align="center">
-          Use this when a {game.unitSingular} was missed or counted by mistake.
+          Add or take away one at a time to correct a mistake.
         </AppText>
       </View>
 

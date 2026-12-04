@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Linking, StyleSheet, View } from 'react-native';
 
@@ -8,7 +8,7 @@ import type { RosterParseResult } from '@/domain/rosterParser';
 import { formatCount } from '@/domain/stats';
 import type { Player, Team } from '@/domain/types';
 import { pickTextFile } from '@/lib/files';
-import { captureRosterPages, pickRosterPhotos, readRosterFromImages } from '@/lib/rosterScan';
+import { captureRosterPages, pickRosterPhotos, readRosterFromImages, type CaptureResult } from '@/lib/rosterScan';
 import { useTheme } from '@/state/settings';
 
 import { PasteStep } from './PasteStep';
@@ -59,18 +59,23 @@ function ImportWizard({ team, players }: { team: Team; players: readonly Player[
     setStep({ name: 'source' });
   };
 
+  // Every way of going back should step back through the wizard like the arrow in the header
+  // does. (The first step leaves the screen; the review step asks before discarding.)
   const stepName = step.name;
+  const midWizard = stepName !== 'source' && stepName !== 'review';
   useEffect(() => {
-    // On Android the system back button should step back through the wizard like the arrow in the
-    // header does. (The first step leaves the screen; the review step asks before discarding.)
-    if (stepName === 'source' || stepName === 'review') return;
+    // The Android system back button.
+    if (!midWizard) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       job.current += 1;
       setStep({ name: 'source' });
       return true;
     });
     return () => subscription.remove();
-  }, [stepName]);
+  }, [midWizard]);
+  // The iOS back swipe and the browser's back button. Without this they leave the whole screen
+  // from the middle of the wizard, and a list the coach has typed is gone.
+  usePreventRemove(midWizard, toSource);
 
   const review = (found: RosterParseResult, from: 'source' | 'paste') => {
     job.current += 1;
@@ -98,23 +103,41 @@ function ImportWizard({ team, players }: { team: Team; players: readonly Player[
   const readPhotos = async (source: 'scan' | 'photo') => {
     if (picking.current) return;
     picking.current = true;
+    let capture: CaptureResult;
+    try {
+      capture = source === 'scan' ? await captureRosterPages() : await pickRosterPhotos();
+    } catch {
+      toast({
+        message:
+          source === 'scan'
+            ? 'The camera could not be opened. Choose a photo or paste the list instead.'
+            : 'Your photos could not be opened. Please try again, or paste the list instead.',
+        tone: 'danger',
+      });
+      return;
+    } finally {
+      // Only the camera and the pickers have to be one at a time. Reading the photo can take a
+      // while, and a coach who backs out of that must be able to start again straight away -
+      // holding on until the abandoned read is done would make the next tap do nothing.
+      picking.current = false;
+    }
+    if (capture.status === 'cancelled') return;
+    if (capture.status === 'denied') {
+      const openSettings = await confirm({
+        title: 'Camera access is off',
+        message:
+          'To scan a paper roster, MinPlay needs to use the camera. Turn on Camera for MinPlay in Settings, then try again. You can also choose a photo or paste a list instead.',
+        confirmLabel: 'Open Settings',
+        cancelLabel: 'Not now',
+      });
+      if (openSettings) await Linking.openSettings().catch(() => {});
+      return;
+    }
+
     job.current += 1;
     const mine = job.current;
+    setStep({ name: 'working' });
     try {
-      const capture = source === 'scan' ? await captureRosterPages() : await pickRosterPhotos();
-      if (capture.status === 'cancelled') return;
-      if (capture.status === 'denied') {
-        const openSettings = await confirm({
-          title: 'Camera access is off',
-          message:
-            'To scan a paper roster, MinPlay needs to use the camera. Turn on Camera for MinPlay in Settings, then try again. You can also choose a photo or paste a list instead.',
-          confirmLabel: 'Open Settings',
-          cancelLabel: 'Not now',
-        });
-        if (openSettings) await Linking.openSettings().catch(() => {});
-        return;
-      }
-      setStep({ name: 'working' });
       const scan = await readRosterFromImages(capture.uris);
       if (job.current !== mine) return;
       if (scan.players.length === 0) setStep({ name: 'nothing', source });
@@ -123,8 +146,6 @@ function ImportWizard({ team, players }: { team: Team; players: readonly Player[
       if (job.current !== mine) return;
       setStep({ name: 'source' });
       toast({ message: 'That photo could not be read. Try again, or paste the list instead.', tone: 'danger' });
-    } finally {
-      picking.current = false;
     }
   };
 

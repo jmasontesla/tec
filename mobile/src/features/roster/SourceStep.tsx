@@ -1,9 +1,10 @@
 import { StyleSheet, View } from 'react-native';
 
-import { AppText, Banner, Card, Icon, Screen, type IconName } from '@/components/ui';
-import { MIN_TOUCH, Radius, Spacing } from '@/constants/theme';
+import { AppText, Banner, Screen, type IconName } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
 import { canReadRosterPhotos } from '@/lib/rosterScan';
-import { useTheme } from '@/state/settings';
+
+import { OptionCard } from './OptionCard';
 
 export type ImportSource = 'scan' | 'photo' | 'paste' | 'qr' | 'file';
 
@@ -21,6 +22,7 @@ interface Option {
   testID: string;
 }
 
+/** Offered only where the app can read the text in a photo (a real build, not Expo Go or the browser). */
 const PHOTO_OPTIONS: readonly Option[] = [
   {
     source: 'scan',
@@ -82,7 +84,14 @@ export function SourceStep({ teamName, onChoose, onBack }: SourceStepProps) {
           />
         )}
         {options.map((option) => (
-          <SourceOption key={option.source} option={option} onPress={() => onChoose(option.source)} />
+          <OptionCard
+            key={option.source}
+            icon={option.icon}
+            title={option.title}
+            description={option.description}
+            onPress={() => onChoose(option.source)}
+            testID={option.testID}
+          />
         ))}
       </View>
 
@@ -100,44 +109,8 @@ export function SourceStep({ teamName, onChoose, onBack }: SourceStepProps) {
   );
 }
 
-function SourceOption({ option, onPress }: { option: Option; onPress: () => void }) {
-  const { colors } = useTheme();
-  return (
-    <Card
-      onPress={onPress}
-      accessibilityLabel={`${option.title}. ${option.description}`}
-      testID={option.testID}
-      style={styles.option}>
-      <View style={[styles.optionIcon, { backgroundColor: colors.primarySoft }]}>
-        <Icon name={option.icon} size={26} color="primaryStrong" />
-      </View>
-      <View style={styles.optionText}>
-        <AppText variant="subheading">{option.title}</AppText>
-        <AppText variant="caption" color="textSecondary">
-          {option.description}
-        </AppText>
-      </View>
-      <Icon name="chevron-forward" size={18} color="textTertiary" />
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
   intro: { marginBottom: Spacing.lg },
   options: { gap: Spacing.md },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    minHeight: MIN_TOUCH + Spacing.xxl,
-  },
-  optionIcon: {
-    width: MIN_TOUCH,
-    height: MIN_TOUCH,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  optionText: { flex: 1, gap: 2 },
   tips: { marginTop: Spacing.lg },
 });

@@ -3,6 +3,10 @@ import ImageIO
 import UIKit
 import Vision
 
+/// Text recognition takes a second or more. It gets its own queue so it does not hold up
+/// the queue that every other Expo module shares for its background work.
+private let rosterOcrQueue = DispatchQueue(label: "expo.modules.rosterocr.RecognitionQueue", qos: .userInitiated)
+
 /**
  Reads the text in a photo with Apple's Vision framework.
  Everything happens on the device; the photo is never uploaded.
@@ -61,7 +65,7 @@ public class RosterOcrModule: Module {
         "height": height,
         "lines": lines
       ]
-    }
+    }.runOnQueue(rosterOcrQueue)
   }
 }
 

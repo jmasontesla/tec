@@ -26,10 +26,17 @@ export function GameRow({ game, showTeam = false, onPress, divider, testID }: Ga
   const live = game.status === 'live';
   const allMet = game.eligibleCount > 0 && game.metCount === game.eligibleCount;
   const counted = formatCount(game.totalPlays, game.unitSingular, game.unitPlural);
-  const subtitle = `${formatRelativeDate(game.gameDate)} · ${counted}`;
+  const when = `${formatRelativeDate(game.gameDate)} · ${counted}`;
+  const opponent = game.opponent.trim();
+  // In a list that mixes teams the team's name goes on the second line when there is an
+  // opponent to show: "Team vs Opponent" does not fit beside the badge on a small phone.
+  const teamOnSecondLine = showTeam && opponent.length > 0;
+  const title = showTeam && !opponent ? game.teamName : gameTitle(game);
+  const subtitle = teamOnSecondLine ? `${game.teamName} · ${when}` : when;
+  const spoken = `${gameTitle(game, showTeam ? game.teamName : undefined)}, ${when}`;
   return (
     <ListRow
-      title={gameTitle(game, showTeam ? game.teamName : undefined)}
+      title={title}
       subtitle={subtitle}
       icon={live ? 'radio-button-on' : 'calendar-outline'}
       right={
@@ -47,9 +54,9 @@ export function GameRow({ game, showTeam = false, onPress, divider, testID }: Ga
       chevron
       onPress={onPress}
       divider={divider}
-      accessibilityLabel={`${gameTitle(game, showTeam ? game.teamName : undefined)}, ${subtitle}, ${
-        live ? 'in progress, ' : ''
-      }${game.metCount} of ${game.eligibleCount} players met the minimum`}
+      accessibilityLabel={`${spoken}, ${live ? 'in progress, ' : ''}${game.metCount} of ${
+        game.eligibleCount
+      } players met the minimum`}
       testID={testID}
     />
   );

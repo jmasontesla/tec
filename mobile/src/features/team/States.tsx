@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { Button, EmptyState, Screen, type IconName } from '@/components/ui';
@@ -7,14 +7,25 @@ import { Spacing } from '@/constants/theme';
 import type { ID } from '@/domain/types';
 import { useTheme } from '@/state/settings';
 
-/** A quiet spinner shown for the few milliseconds a screen waits for the database. */
+/**
+ * The frame of a screen while it waits for the database. That normally takes a
+ * few milliseconds, so the spinner only appears if the wait drags on - a
+ * spinner that flashes for an instant is worse than none.
+ */
 export function LoadingScreen({ title = '' }: { title?: string }) {
   const { colors } = useTheme();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 400);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <Screen title={title} testID="loading-screen">
-      <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel="Loading">
-        <ActivityIndicator color={colors.primary} />
-      </View>
+      {slow ? (
+        <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel="Loading">
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -31,7 +42,7 @@ export interface MissingScreenProps {
 
 /**
  * A full screen "this is not here (any more)" message with one way out.
- * (The kit's EmptyState cannot put a testID on its own button, so the button is ours.)
+ * (The button is ours rather than EmptyState's so that it stays centred on a tablet.)
  */
 export function MissingScreen({ title, icon, heading, message, actionLabel, onAction, testID }: MissingScreenProps) {
   return (
@@ -52,7 +63,7 @@ export function TeamNotFoundScreen() {
       title="Team"
       icon="help-buoy-outline"
       heading="Team not found"
-      message="This team is not on this phone any more. It may have been deleted."
+      message="This team is no longer on this phone. It may have been deleted."
       actionLabel="Back to my teams"
       onAction={() => router.dismissTo('/')}
       testID="team-not-found"
@@ -70,8 +81,8 @@ export function ItemNotFoundScreen({ what, teamId }: { what: 'player' | 'lineup'
       heading={what === 'player' ? 'Player not found' : 'Lineup not found'}
       message={
         what === 'player'
-          ? 'This player is not on the roster any more.'
-          : 'This lineup is not saved on this team any more.'
+          ? 'This player is no longer on the roster.'
+          : 'This lineup is no longer saved for this team.'
       }
       actionLabel="Back to the team"
       onAction={() => router.dismissTo({ pathname: '/team/[teamId]', params: { teamId } })}

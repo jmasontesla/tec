@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useRef, useState, type ReactNode, type Ref } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { useRef, useState } from 'react';
+import { Platform, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { AppText, Banner, Button, Icon, Screen, TextField, useDialogs, type TextFieldProps } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -21,7 +21,7 @@ import type { Player, Team } from '@/domain/types';
 import { successFeedback } from '@/lib/haptics';
 
 import { useBackTo } from './navigation';
-import { attempt, joinNames, playerLabel, playersWearing } from './roster';
+import { BRIEF_TOAST_MS, attempt, joinNames, playerLabel, playersWearing } from './roster';
 import { ItemNotFoundScreen, LoadFailedScreen, LoadingScreen, TeamNotFoundScreen, useLastDefined } from './States';
 import { useUnsavedGuard } from './useUnsavedGuard';
 
@@ -29,11 +29,17 @@ import { useUnsavedGuard } from './useUnsavedGuard';
 const MAX_NOTE_LENGTH = 200;
 
 /**
- * The kit's TextField hands every prop it does not use to its TextInput, and
- * in React 19 that includes `ref` - only its props type does not say so. This
- * alias adds the missing type so the form can move the cursor between fields.
+ * The keyboard for the jersey number box.
+ *
+ * The iPhone number pad has no return key, so "return moves on to the name"
+ * could never work with it. There the box gets the "numbers and punctuation"
+ * keyboard instead: digits first, plus a return key (and letters within reach
+ * for a "7A"). Android's number pad and the browser already have a "next" key.
  */
-const FocusableTextField = TextField as (props: TextFieldProps & { ref?: Ref<TextInputInstance> }) => ReactNode;
+const NUMBER_KEYBOARD: Pick<TextFieldProps, 'keyboardType' | 'inputMode'> =
+  Platform.OS === 'ios'
+    ? { keyboardType: 'numbers-and-punctuation' }
+    : { keyboardType: 'number-pad', inputMode: 'numeric' };
 
 /** "/team/[teamId]/player/[playerId]" - add a player (playerId "new") or edit / remove one. */
 export function PlayerScreen() {
@@ -95,6 +101,8 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
   const [name, setName] = useState(player?.name ?? '');
   const [note, setNote] = useState(player?.note ?? '');
   const [busy, setBusy] = useState(false);
+  // "Added #12 Sam Carter" - the player saved last with "Save and add another".
+  const [lastAdded, setLastAdded] = useState<string | null>(null);
 
   const draft = cleanDraft({ number, name, note });
   const valid = draft.name.length > 0;
@@ -131,7 +139,10 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
     setName('');
     setNote('');
     setBusy(false);
-    toast({ message: `Added ${playerLabel(result.value)}`, tone: 'success', icon: 'checkmark-circle' });
+    const added = `Added ${playerLabel(result.value)}`;
+    // Kept in the form as well: the toast is gone after a moment, this line stays while the next player is typed.
+    setLastAdded(added);
+    toast({ message: added, tone: 'success', icon: 'checkmark-circle', duration: BRIEF_TOAST_MS });
     numberInput.current?.focus();
   };
 
@@ -156,6 +167,7 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
     toast({
       message: result.value === 'archived' ? 'Removed. Their past games are kept.' : `Removed ${player.name}.`,
       icon: 'person-remove-outline',
+      duration: result.value === 'archived' ? undefined : BRIEF_TOAST_MS,
     });
     leave();
   };
@@ -167,24 +179,31 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
       onBack={goBack}
       footer={
         <View style={styles.footer}>
-          <Button
-            title="Save"
-            variant={player ? 'primary' : 'secondary'}
-            size={player ? 'lg' : 'md'}
-            onPress={() => save(false)}
-            disabled={!valid || busy}
-            style={styles.save}
-            testID="player-save"
-          />
-          {player ? null : (
-            <Button
-              title="Save and add another"
-              onPress={() => save(true)}
-              disabled={!valid || busy}
-              style={styles.saveAndAdd}
-              testID="player-save-add"
-            />
+          {valid ? null : (
+            <AppText variant="caption" color="textSecondary" align="center" testID="player-save-hint">
+              Type the player’s name to save.
+            </AppText>
           )}
+          <View style={styles.buttons}>
+            <Button
+              title="Save"
+              variant={player ? 'primary' : 'secondary'}
+              size={player ? 'lg' : 'md'}
+              onPress={() => save(false)}
+              disabled={!valid || busy}
+              style={styles.save}
+              testID="player-save"
+            />
+            {player ? null : (
+              <Button
+                title="Save and add another"
+                onPress={() => save(true)}
+                disabled={!valid || busy}
+                style={styles.saveAndAdd}
+                testID="player-save-add"
+              />
+            )}
+          </View>
         </View>
       }
       testID="player-screen">
@@ -199,7 +218,7 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
       ) : null}
 
       <View style={styles.row}>
-        <FocusableTextField
+        <TextField
           ref={numberInput}
           label="Number"
           value={number}
@@ -207,8 +226,9 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
           onChangeText={(text) => setNumber(text.replace(/[\s#]/g, ''))}
           placeholder="Optional"
           maxLength={MAX_NUMBER_LENGTH}
-          keyboardType="number-pad"
-          inputMode="numeric"
+          {...NUMBER_KEYBOARD}
+          autoCapitalize="characters"
+          autoCorrect={false}
           autoFocus={!player}
           returnKeyType="next"
           submitBehavior="submit"
@@ -216,7 +236,7 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
           containerStyle={styles.number}
           testID="player-number"
         />
-        <FocusableTextField
+        <TextField
           ref={nameInput}
           label="Name"
           value={name}
@@ -265,11 +285,21 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
           testID="player-delete"
         />
       ) : (
-        <AppText variant="caption" color="textSecondary" style={styles.count} testID="player-roster-count">
-          {roster.length === 0
-            ? 'This will be the first player on the roster.'
-            : `${formatCount(roster.length, 'player', 'players')} on the roster so far.`}
-        </AppText>
+        <View style={styles.progress}>
+          {lastAdded ? (
+            <View style={styles.added} testID="player-last-added">
+              <Icon name="checkmark-circle" size={18} color="successStrong" />
+              <AppText variant="label" color="successStrong" style={styles.addedText} accessibilityLiveRegion="polite">
+                {lastAdded}
+              </AppText>
+            </View>
+          ) : null}
+          <AppText variant="caption" color="textSecondary" testID="player-roster-count">
+            {roster.length === 0
+              ? 'This will be the first player on the roster.'
+              : `${formatCount(roster.length, 'player', 'players')} on the roster so far.`}
+          </AppText>
+        </View>
       )}
     </Screen>
   );
@@ -278,15 +308,18 @@ function PlayerForm({ team, player, roster, gameInProgress, onClosing }: PlayerF
 const styles = StyleSheet.create({
   banner: { marginBottom: Spacing.md },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.md, marginTop: Spacing.sm },
-  number: { width: 96 },
+  number: { width: 104 },
   name: { flex: 1 },
   warning: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginTop: Spacing.sm },
   warningText: { flex: 1 },
   note: { marginTop: Spacing.lg },
-  count: { marginTop: Spacing.lg, paddingHorizontal: Spacing.xs },
+  progress: { marginTop: Spacing.lg, paddingHorizontal: Spacing.xs, gap: Spacing.xs },
+  added: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  addedText: { flex: 1 },
   remove: { marginTop: Spacing.xxl, alignSelf: 'flex-start' },
+  footer: { gap: Spacing.sm },
   // Side by side where there is room, stacked on the narrowest phones.
-  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   save: { flexGrow: 1, flexBasis: 90 },
   saveAndAdd: { flexGrow: 2, flexBasis: 210 },
 });

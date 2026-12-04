@@ -9,6 +9,8 @@ import { decodeRosterShare, ROSTER_SHARE_PREFIX } from '@/domain/rosterShare';
 import { byNumber } from '@/domain/stats';
 import type { PlayerDraft } from '@/domain/types';
 
+import { extractTeamCode } from './rosterTools';
+
 /** One team found in a MinPlay file, with the players still on its roster. */
 export interface FileTeam {
   id: string;
@@ -27,20 +29,44 @@ export type FileContents =
 const NOT_TEXT = 'MinPlay cannot read that kind of file. Choose a team file from MinPlay, or a .csv or .txt list.';
 const NOT_A_ROSTER = 'That file is not a MinPlay team file or a list of players.';
 
+// Built from character codes so that no invisible characters live in this source file.
+/** What a decoder writes in place of bytes that are not text. */
+const UNREADABLE_CHARACTER = String.fromCharCode(0xfffd);
+/** The invisible "byte order mark" some programs put at the start of a text file. */
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+const NUL = String.fromCharCode(0);
+
 /** True when the text is clearly the bytes of a picture, PDF, spreadsheet ... rather than words. */
 function looksBinary(text: string): boolean {
   const sample = text.slice(0, 4000);
-  if (sample.includes('\u0000')) return true;
+  if (sample.includes(NUL)) return true;
   let broken = 0;
-  for (const ch of sample) if (ch === '�') broken += 1;
+  for (const ch of sample) if (ch === UNREADABLE_CHARACTER) broken += 1;
   return broken > 8 && broken > sample.length / 50;
 }
 
+/** Players that came from MinPlay itself need no second look. */
+function trusted(players: readonly PlayerDraft[]): ParsedPlayer[] {
+  return players.map((p) => ({ number: p.number, name: p.name, confidence: 'high', source: '' }));
+}
+
+/** Read the text of a file, or text the coach pasted, and say what it holds. */
 export function readRosterText(raw: string): FileContents {
-  const text = raw.replace(/^﻿/, '');
+  const text = raw.startsWith(BYTE_ORDER_MARK) ? raw.slice(1) : raw;
   if (looksBinary(text)) return { kind: 'unreadable', message: NOT_TEXT };
 
   const trimmed = text.trimStart();
+  if (text.includes(ROSTER_SHARE_PREFIX)) {
+    // A team code that was sent as text and pasted here (or saved in a file) instead of on the
+    // team-code screen - often with the rest of the message around it, as on that screen.
+    const shared = decodeRosterShare(extractTeamCode(text));
+    if (shared) {
+      return { kind: 'list', result: { players: trusted(shared.players), skipped: [], numbersLookSequential: false } };
+    }
+    if (trimmed.startsWith(ROSTER_SHARE_PREFIX)) {
+      return { kind: 'unreadable', message: 'That team code is incomplete. Copy the whole code and try again.' };
+    }
+  }
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let data: unknown;
     let isJson = true;

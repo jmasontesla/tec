@@ -72,6 +72,11 @@ export interface ListRowProps {
   /** Draw a hairline under the row. Use on every row of a group except the last. */
   divider?: boolean;
   accessibilityLabel?: string;
+  /**
+   * Set for rows that work as a checkbox (picking players for a lineup, marking
+   * attendance). Screen readers then announce the row as checked / not checked.
+   */
+  checked?: boolean;
   testID?: string;
 }
 
@@ -89,6 +94,7 @@ export function ListRow({
   disabled = false,
   divider = false,
   accessibilityLabel,
+  checked,
   testID,
 }: ListRowProps) {
   const { colors } = useTheme();
@@ -127,8 +133,11 @@ export function ListRow({
       onPress={onPress}
       onLongPress={onLongPress}
       disabled={disabled}
-      accessibilityRole="button"
+      accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
       accessibilityLabel={accessibilityLabel ?? (subtitle ? `${title}, ${subtitle}` : title)}
+      accessibilityState={checked === undefined ? { disabled } : { disabled, checked }}
+      // react-native-web does not turn accessibilityState into ARIA attributes.
+      aria-checked={checked}
       testID={testID}
       style={({ pressed }) => [rowStyle, pressed && { backgroundColor: colors.surfacePressed }]}>
       {content}
@@ -194,6 +203,9 @@ export interface EmptyStateProps {
   secondaryLabel?: string;
   onSecondary?: () => void;
   testID?: string;
+  /** testIDs for the two buttons. */
+  actionTestID?: string;
+  secondaryTestID?: string;
 }
 
 /** Friendly placeholder for a list with nothing in it yet. */
@@ -207,6 +219,8 @@ export function EmptyState({
   secondaryLabel,
   onSecondary,
   testID,
+  actionTestID,
+  secondaryTestID,
 }: EmptyStateProps) {
   const { colors } = useTheme();
   return (
@@ -223,9 +237,18 @@ export function EmptyState({
         </AppText>
       ) : null}
       {actionLabel && onAction ? (
-        <Button title={actionLabel} onPress={onAction} icon={actionIcon} size="lg" style={styles.emptyAction} />
+        <Button
+          title={actionLabel}
+          onPress={onAction}
+          icon={actionIcon}
+          size="lg"
+          style={styles.emptyAction}
+          testID={actionTestID}
+        />
       ) : null}
-      {secondaryLabel && onSecondary ? <Button title={secondaryLabel} onPress={onSecondary} variant="ghost" /> : null}
+      {secondaryLabel && onSecondary ? (
+        <Button title={secondaryLabel} onPress={onSecondary} variant="ghost" testID={secondaryTestID} />
+      ) : null}
     </View>
   );
 }
@@ -244,6 +267,7 @@ export interface BannerProps {
   /** Small text button inside the banner. */
   actionLabel?: string;
   onAction?: () => void;
+  actionTestID?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
@@ -257,6 +281,7 @@ export function Banner({
   onPress,
   actionLabel,
   onAction,
+  actionTestID,
   style,
   testID,
 }: BannerProps) {
@@ -278,9 +303,10 @@ export function Banner({
       {actionLabel && onAction ? (
         <Pressable
           onPress={onAction}
-          hitSlop={10}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
+          testID={actionTestID}
           style={({ pressed }) => [styles.bannerAction, { borderColor: c.fg, opacity: pressed ? 0.6 : 1 }]}>
           <AppText variant="label" color={c.fg}>
             {actionLabel}
@@ -360,6 +386,8 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
   },
   bannerAction: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1.5,
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.md,

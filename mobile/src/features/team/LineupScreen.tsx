@@ -2,8 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { PlayerRow } from '@/components/PlayerRow';
-import { AppText, Button, Card, Chip, EmptyState, Icon, Screen, TextField, useDialogs } from '@/components/ui';
+import { AppText, Button, Chip, EmptyState, Screen, TextField, useDialogs } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useDb, useLiveQuery } from '@/db/provider';
 import { deleteLineup, listLineups, saveLineup } from '@/db/repos/lineups';
@@ -12,8 +11,9 @@ import { getTeam } from '@/db/repos/teams';
 import type { ID, Lineup, Player, Team } from '@/domain/types';
 import { successFeedback, tapFeedback } from '@/lib/haptics';
 
-import { useBackTo } from './navigation';
-import { attempt, fieldHint, lineupNameIdeas } from './roster';
+import { LineupChecklist } from './LineupChecklist';
+import { useBackTo, useOpenScreen } from './navigation';
+import { BRIEF_TOAST_MS, attempt, fieldHint, lineupNameIdeas } from './roster';
 import { ItemNotFoundScreen, LoadFailedScreen, LoadingScreen, TeamNotFoundScreen, useLastDefined } from './States';
 import { useUnsavedGuard } from './useUnsavedGuard';
 
@@ -73,6 +73,7 @@ interface LineupFormProps {
 
 function LineupForm({ team, lineup, players, otherNames, onClosing }: LineupFormProps) {
   const db = useDb();
+  const open = useOpenScreen();
   const goBack = useBackTo(team.id);
   const { confirm, toast } = useDialogs();
 
@@ -117,7 +118,12 @@ function LineupForm({ team, lineup, players, otherNames, onClosing }: LineupForm
       return;
     }
     successFeedback();
-    toast({ message: `Saved ${result.value.name}`, tone: 'success', icon: 'checkmark-circle' });
+    toast({
+      message: `Saved ${result.value.name}`,
+      tone: 'success',
+      icon: 'checkmark-circle',
+      duration: BRIEF_TOAST_MS,
+    });
     leave();
   };
 
@@ -139,7 +145,7 @@ function LineupForm({ team, lineup, players, otherNames, onClosing }: LineupForm
       toast({ message: result.message, tone: 'danger' });
       return;
     }
-    toast({ message: `Deleted ${lineup.name}`, icon: 'trash-outline' });
+    toast({ message: `Deleted ${lineup.name}`, icon: 'trash-outline', duration: BRIEF_TOAST_MS });
     leave();
   };
 
@@ -150,11 +156,16 @@ function LineupForm({ team, lineup, players, otherNames, onClosing }: LineupForm
       onBack={goBack}
       footer={
         <View style={styles.footer}>
-          {valid ? null : (
-            <AppText variant="caption" color="textSecondary" align="center" testID="lineup-save-hint">
-              Give the lineup a name to save it.
-            </AppText>
-          )}
+          {/* Always in view, unlike the count above the list, which scrolls away on a long roster. */}
+          <AppText
+            variant="caption"
+            color={valid && hint?.tone === 'warning' ? 'warningStrong' : 'textSecondary'}
+            align="center"
+            testID="lineup-save-hint">
+            {valid
+              ? `${chosen.length} selected${team.fieldSize != null ? ` · your field holds ${team.fieldSize}` : ''}`
+              : 'Give the lineup a name to save it.'}
+          </AppText>
           <Button
             title="Save lineup"
             size="lg"
@@ -195,60 +206,32 @@ function LineupForm({ team, lineup, players, otherNames, onClosing }: LineupForm
       ) : null}
 
       {players.length === 0 ? (
-        <EmptyState
-          icon="people-outline"
-          title="No players yet"
-          message="Add players to the roster first, then come back and pick who is in this lineup."
-          testID="lineup-no-players"
-        />
+        <View>
+          <EmptyState
+            icon="people-outline"
+            title="No players yet"
+            message="Add players to the roster first, then come back and pick who is in this lineup."
+            testID="lineup-no-players"
+          />
+          <Button
+            title="Add a player"
+            icon="person-add-outline"
+            variant="secondary"
+            onPress={() =>
+              open({ pathname: '/team/[teamId]/player/[playerId]', params: { teamId: team.id, playerId: 'new' } })
+            }
+            style={styles.addPlayer}
+            testID="lineup-add-player"
+          />
+        </View>
       ) : (
-        <>
-          <View style={styles.listHeader}>
-            <View style={styles.listHeaderText}>
-              <AppText variant="subheading" testID="lineup-count" accessibilityLiveRegion="polite">
-                {`${chosen.length} selected`}
-              </AppText>
-              {hint ? (
-                <AppText
-                  variant="caption"
-                  color={hint.tone === 'warning' ? 'warningStrong' : hint.tone === 'success' ? 'successStrong' : 'textSecondary'}
-                  testID="lineup-field-hint">
-                  {hint.text}
-                </AppText>
-              ) : null}
-            </View>
-            <Button
-              title="Select none"
-              variant="ghost"
-              onPress={() => setPicked([])}
-              disabled={chosen.length === 0}
-              testID="lineup-select-none"
-            />
-          </View>
-          <Card flush testID="lineup-players">
-            {players.map((player, index) => {
-              const selected = picked.includes(player.id);
-              return (
-                <PlayerRow
-                  key={player.id}
-                  number={player.number}
-                  name={player.name}
-                  active={selected}
-                  right={
-                    <Icon
-                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={26}
-                      color={selected ? 'primary' : 'borderStrong'}
-                    />
-                  }
-                  onPress={() => toggle(player.id)}
-                  divider={index < players.length - 1}
-                  testID={`lineup-player-${index}`}
-                />
-              );
-            })}
-          </Card>
-        </>
+        <LineupChecklist
+          players={players}
+          picked={picked}
+          fieldSize={team.fieldSize}
+          onToggle={toggle}
+          onClear={() => setPicked([])}
+        />
       )}
 
       {lineup ? (
@@ -270,15 +253,7 @@ const styles = StyleSheet.create({
   name: { marginTop: Spacing.sm },
   // The row gap is larger than the column gap so the chips' enlarged touch areas never overlap.
   ideas: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.sm, rowGap: Spacing.md, marginTop: Spacing.md },
-  listHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    marginTop: Spacing.xl,
-    marginBottom: Spacing.sm,
-    paddingLeft: Spacing.xs,
-  },
-  listHeaderText: { flex: 1, gap: 2 },
+  addPlayer: { alignSelf: 'center', marginTop: -Spacing.lg },
   remove: { marginTop: Spacing.xxl, alignSelf: 'flex-start' },
   footer: { gap: Spacing.sm },
 });

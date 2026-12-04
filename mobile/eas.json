@@ -29,7 +29,11 @@
       "android": {
         "track": "internal"
       },
-      "ios": {}
+      "ios": {
+        "appName": "MinPlay: Minimum Play Tracker",
+        "sku": "minplay-ios",
+        "language": "en-US"
+      }
     }
   }
 }

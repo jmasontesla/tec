@@ -1243,9 +1243,25 @@ describe('tidyName', () => {
     },
   );
 
-  it('leaves every word of a mixed-case name as typed, even a shouted surname', () => {
-    expect(tidyName('SMITH, John')).toBe('John SMITH');
+  it.each([
+    ['SMITH, John', 'John Smith'],
+    ['LEE, Min-jun', 'Min-jun Lee'],
+    ["Sean O'BRIEN", "Sean O'Brien"],
+    ['Ronald MCDONALD', 'Ronald McDonald'],
+    ['LeBron JAMES', 'LeBron James'],
+    ['John SMITH III', 'John Smith III'],
+    ['GARCIA-LOPEZ, Ana', 'Ana Garcia-Lopez'],
+    ['Li NG', 'Li Ng'],
+  ])('calms a shouted word inside a mixed-case name: %j -> %j', (raw, tidy) => {
+    expect(tidyName(raw)).toBe(tidy);
   });
+
+  it.each(['AJ Brown', 'DJ Moore', 'JRR Tolkien', 'John F Kennedy', 'CJ McCollum'])(
+    'keeps initials in a mixed-case name: %j',
+    (name) => {
+      expect(tidyName(name)).toBe(name);
+    },
+  );
 
   it('copes with absurdly long input', () => {
     expect(tidyName(`a${' '.repeat(5_000)}b`)).toBe('A B');

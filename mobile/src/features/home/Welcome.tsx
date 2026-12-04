@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { AppText, Button, Card } from '@/components/ui';
 import { APP_NAME, APP_TAGLINE } from '@/constants/app';
@@ -24,12 +24,18 @@ export interface WelcomeProps {
 
 /** What a coach sees before there are any teams: what the app does and three ways to begin. */
 export function Welcome({ creatingSample, onCreateTeam, onTrySample, onScanCode }: WelcomeProps) {
+  const { height } = useWindowDimensions();
+  // "Create your team" has to be on screen without scrolling, also on a small phone: the logo
+  // shrinks on a short screen and makes way altogether on a very short one (or a phone on its side).
+  const logoSize = height < VERY_SHORT_SCREEN ? 0 : height < SHORT_SCREEN ? 56 : 88;
   return (
-    <View style={styles.wrap} testID="home-welcome">
+    <View style={[styles.wrap, height < SHORT_SCREEN && styles.wrapCompact]} testID="home-welcome">
       <View style={styles.hero}>
-        <View style={styles.logo}>
-          <TallyLogo />
-        </View>
+        {logoSize > 0 ? (
+          <View style={styles.logo}>
+            <TallyLogo size={logoSize} />
+          </View>
+        ) : null}
         <AppText variant="display" align="center" accessibilityRole="header">
           Welcome to {APP_NAME}
         </AppText>
@@ -81,9 +87,14 @@ export function Welcome({ creatingSample, onCreateTeam, onTrySample, onScanCode 
   );
 }
 
+/** Window heights (points) below which the welcome is tightened up. An iPhone SE is 667 tall. */
+const SHORT_SCREEN = 720;
+const VERY_SHORT_SCREEN = 620;
+
 const styles = StyleSheet.create({
   // Narrower than the full tablet column so the lines stay comfortable to read.
   wrap: { width: '100%', maxWidth: 480, alignSelf: 'center', gap: Spacing.xl, paddingVertical: Spacing.md },
+  wrapCompact: { gap: Spacing.lg, paddingVertical: Spacing.xs },
   hero: { alignItems: 'center', gap: Spacing.sm },
   logo: { marginBottom: Spacing.sm },
   actions: { gap: Spacing.sm },

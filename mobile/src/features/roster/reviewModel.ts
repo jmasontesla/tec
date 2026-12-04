@@ -7,7 +7,7 @@
  * that deserve a second look. No React in here - see useReviewRows.ts.
  */
 import { cleanDraft } from '@/db/repos/players';
-import { tidyName, type RosterParseResult } from '@/domain/rosterParser';
+import { tidyName, type ParsedPlayer, type RosterParseResult } from '@/domain/rosterParser';
 import type { PlayerDraft } from '@/domain/types';
 
 import { nameKey, numberKey, playerKey, playerLine } from './rosterTools';
@@ -57,15 +57,34 @@ export type ReviewAction =
   | { type: 'restoreNumbers'; numbers: Readonly<Record<string, string>> }
   | { type: 'keepNumbers' };
 
+/** Text without case, spacing or the punctuation rosters are full of - for "is this the same thing?" checks. */
+const plain = (text: string) => text.toLowerCase().replace(/[\s.,;:#()\-_/|'"]+/g, ' ').trim();
+
+/** A name longer than this reads like a sentence, and stays flagged even in a list of names only. */
+const MOST_WORDS_IN_A_PLAIN_NAME = 5;
+
+/** The line held a name and nothing else - so the only thing the reader missed is a jersey number. */
+function isJustAName(player: ParsedPlayer): boolean {
+  if (player.number.trim() !== '' || player.name.trim() === '') return false;
+  if (player.name.trim().split(/\s+/).length > MOST_WORDS_IN_A_PLAIN_NAME) return false;
+  // The same words in any order: "Lee, Jordan" is read as Jordan Lee.
+  const words = (text: string) => plain(text).split(' ').sort().join(' ');
+  return words(player.source) === words(player.name);
+}
+
 /** Start a review from what the reader found. */
 export function initReview(result: RosterParseResult): ReviewState {
+  // The reader doubts every row that has no jersey number. That is worth a look when the rest of
+  // the list has numbers - and pure noise when the coach typed a list of names only ("numbers
+  // are optional"): every single row would be highlighted, so nothing would stand out.
+  const namesOnly = !result.players.some((player) => player.number.trim() !== '');
   const rows: ReviewRow[] = result.players.map((player, index) => {
     const clean = cleanDraft({ name: player.name, number: player.number });
     return {
       id: `r${index}`,
       number: clean.number,
       name: clean.name,
-      unsure: player.confidence === 'low',
+      unsure: player.confidence === 'low' && !(namesOnly && isJustAName(player)),
       source: player.source.trim(),
       includeAnyway: false,
     };
@@ -83,11 +102,19 @@ export function initReview(result: RosterParseResult): ReviewState {
   };
 }
 
-/** Best guess at a number and a name in a line the reader left out ("14 - coach's son Max"). */
-export function rowFromSkippedText(text: string): PlayerDraft {
+/**
+ * Best guess at a number and a name in a line the reader left out, for when the
+ * coach says it is a player after all: "14 - Max" -> #14 Max, and a label in
+ * front of the name is dropped ("Manager: Pat Lin" -> Pat Lin).
+ */
+export function rowFromSkippedText(text: string): { number: string; name: string } {
   const lead = /^\s*#?\s*(\d{1,3}[A-Za-z]?)[\s.):\-]+(.+)$/.exec(text);
-  if (lead) return cleanDraft({ number: lead[1], name: tidyName(lead[2]) });
-  return cleanDraft({ number: '', name: tidyName(text) });
+  const labelled = lead ? null : /^[^:\d]{1,30}:\s*(\S.*)$/.exec(text);
+  const { number, name } = cleanDraft({
+    number: lead ? lead[1] : '',
+    name: tidyName(lead ? lead[2] : labelled ? labelled[1] : text),
+  });
+  return { number, name };
 }
 
 function editRow(state: ReviewState, id: string, change: (row: ReviewRow) => ReviewRow): ReviewState {
@@ -207,8 +234,13 @@ export interface RowStatus {
   willSave: boolean;
 }
 
-/** Work out the state of every row. `statuses[i]` belongs to `rows[i]`. */
-export function reviewStatuses(rows: readonly ReviewRow[], team: TeamIndex): RowStatus[] {
+/**
+ * Work out the state of every row. `statuses[i]` belongs to `rows[i]`.
+ *
+ * @param numbersInDoubt the numbers are probably list numbering (1, 2, 3 ...), so a
+ *        number that matches somebody on the team means nothing and is not flagged
+ */
+export function reviewStatuses(rows: readonly ReviewRow[], team: TeamIndex, numbersInDoubt = false): RowStatus[] {
   const basics = rows.map((row) => {
     const clean = cleanDraft({ name: row.name, number: row.number });
     const blank = clean.name === '' && clean.number === '';
@@ -238,7 +270,7 @@ export function reviewStatuses(rows: readonly ReviewRow[], team: TeamIndex): Row
       if (sameName) {
         const worn = sameName.number.trim();
         clash = worn ? `Same name as #${worn} on the team` : 'Same name as a player on the team';
-      } else if (sameNumber) {
+      } else if (sameNumber && !numbersInDoubt) {
         clash = `Same number as ${sameNumber.name} on the team`;
       }
     }
@@ -291,6 +323,20 @@ export function summarizeReview(rows: readonly ReviewRow[], statuses: readonly R
     if (rowReasons(row, status).length > 0) flagged += 1;
   });
   return { drafts, needName, flagged, onTeam };
+}
+
+/**
+ * The original text of a row the reader was unsure about, when showing it would
+ * tell the coach something the two fields do not already say. ("SM1TH, J0HN 12"
+ * next to "John Smith / 12" helps; "Avery Brooks" next to "Avery Brooks" is noise.)
+ */
+export function sourceWorthShowing(row: ReviewRow): string | null {
+  if (!row.unsure || row.source === '') return null;
+  const source = plain(row.source);
+  const name = plain(row.name);
+  const number = plain(row.number);
+  const same = [name, number, `${number} ${name}`, `${name} ${number}`].map((text) => text.trim());
+  return source === '' || same.includes(source) ? null : row.source;
 }
 
 /** What a row is called in messages and for screen readers: "#12 Sam Carter", "#12", or "row 3". */

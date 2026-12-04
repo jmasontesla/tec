@@ -8,7 +8,7 @@ import type { GamePlayerStatus, ID } from '@/domain/types';
 import { useTheme } from '@/state/settings';
 
 import { CountPill, MiniBar, TILE_FONT_SCALE } from './PlayerBits';
-import { LONG_PRESS_MS } from './PlayerTile';
+import { LONG_PRESS_MS, MORE_OPTIONS_ACTION } from './PlayerTile';
 import { playerSpokenLabel, standingTone, tileTestId } from './gameView';
 
 export interface PlayerListRowProps {
@@ -68,6 +68,11 @@ export const PlayerListRow = memo(function PlayerListRow({
       accessibilityState={{ selected: on, disabled: locked }}
       // The browser build only understands the aria- form of "selected".
       aria-selected={on}
+      // Lists "More options" among a screen reader's actions, for people who cannot press and hold.
+      accessibilityActions={locked ? undefined : MORE_OPTIONS_ACTION}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'longpress') onOpen(playerId);
+      }}
       testID={tileTestId({ number, name })}
       style={({ pressed }) => [
         styles.row,
@@ -105,8 +110,8 @@ export const PlayerListRow = memo(function PlayerListRow({
         />
       )}
       <View style={styles.check}>
-        {absent ? null : (
-          <Icon name={on ? 'checkbox' : 'square-outline'} size={34} color={on ? colors.primary : colors.borderStrong} />
+        {absent || locked ? null : (
+          <Icon name={on ? 'checkbox' : 'square-outline'} size={34} color={on ? colors.primary : colors.textTertiary} />
         )}
       </View>
     </Pressable>

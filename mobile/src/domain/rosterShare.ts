@@ -46,7 +46,7 @@ interface Wire {
 
 /** Escape non-ASCII characters so every QR scanner decodes the text identically. */
 function toAscii(json: string): string {
-  return json.replace(/[\u0080-￿]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return json.replace(/[\u0080-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 export function encodeRosterShare(roster: SharedRoster): string {

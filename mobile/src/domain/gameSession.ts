@@ -35,8 +35,9 @@ export function onFieldIds(detail: GameDetail): ID[] {
   return detail.players.filter((p) => p.onField && p.status !== 'absent').map((p) => p.playerId);
 }
 
-/** Check or uncheck players. Absent players cannot be checked. */
+/** Check or uncheck players. Absent players cannot be checked, and a finished game is left alone. */
 export function applySetOnField(detail: GameDetail, playerIds: readonly ID[], onField: boolean): GameDetail {
+  if (detail.game.status !== 'live') return detail;
   const ids = new Set(playerIds);
   return mapPlayers(detail, (p) => {
     if (!ids.has(p.playerId) || p.onField === onField) return p;
@@ -52,8 +53,9 @@ export function applyToggle(detail: GameDetail, playerId: ID): GameDetail {
   return applySetOnField(detail, [playerId], !player.onField);
 }
 
-/** Put exactly these players on the field and take everyone else off. */
+/** Put exactly these players on the field and take everyone else off. A finished game is left alone. */
 export function applyReplaceOnField(detail: GameDetail, playerIds: readonly ID[]): GameDetail {
+  if (detail.game.status !== 'live') return detail;
   const ids = new Set(playerIds);
   return mapPlayers(detail, (p) => {
     const onField = ids.has(p.playerId) && p.status !== 'absent';

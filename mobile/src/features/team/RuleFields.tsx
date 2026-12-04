@@ -5,7 +5,7 @@ import { AppText, Banner, Card, Chip, Divider, NumberStepper, Section, SwitchRow
 import { Spacing } from '@/constants/theme';
 import { MAX_LABEL_LENGTH } from '@/db/repos/teams';
 import { PERIOD_CHOICES, UNIT_CHOICES, getSportPreset, pluralize } from '@/domain/sports';
-import { capitalize } from '@/domain/stats';
+import { capitalize, formatCount } from '@/domain/stats';
 
 import { dialogHasClosed } from './navigation';
 import {
@@ -37,15 +37,18 @@ export function RuleFields({ draft, change }: RuleFieldsProps) {
   // Remembered so that switching "players on the field" off and on again brings the number back.
   const [lastFieldSize, setLastFieldSize] = useState(draft.fieldSize);
 
+  const sport = getSportPreset(draft.sportKey);
   const customUnit = isCustomUnit(draft.unitSingular);
+  // The sport's usual minimums only mean something while its own unit is being counted.
+  const commonMinimums = draft.unitSingular === sport.unitSingular ? sport.minChoices : [];
   const customPeriod = isCustomPeriod(draft.periodName);
   const summary = ruleSummary(draft);
 
   const askForOwnUnit = async () => {
     const typedOne = await prompt({
       title: 'What do you count?',
-      message: 'Type the word for ONE of them, like "rotation" or "drive".',
-      label: 'One of them is a...',
+      message: 'Type the word for just one of them, like "rotation" or "drive".',
+      label: 'The word for one',
       placeholder: 'e.g. rotation',
       initialValue: customUnit ? draft.unitSingular : '',
       confirmLabel: 'Next',
@@ -57,9 +60,9 @@ export function RuleFields({ draft, change }: RuleFieldsProps) {
     const keepPlural = customUnit && one === draft.unitSingular;
     await dialogHasClosed();
     const typedMany = await prompt({
-      title: 'And two or more?',
-      message: `The word for several, as in "8 ${pluralize(one)}".`,
-      label: `More than one ${one} are...`,
+      title: 'And for two or more?',
+      message: `Check the word for several. MinPlay will show it like "8 ${pluralize(one)}".`,
+      label: 'The word for several',
       initialValue: keepPlural ? draft.unitPlural : pluralize(one),
       confirmLabel: 'Use this',
       maxLength: MAX_LABEL_LENGTH,
@@ -72,7 +75,7 @@ export function RuleFields({ draft, change }: RuleFieldsProps) {
 
   const toggleFieldSize = (on: boolean) => {
     if (on) {
-      change({ fieldSize: lastFieldSize ?? getSportPreset(draft.sportKey).fieldSize ?? FALLBACK_FIELD_SIZE });
+      change({ fieldSize: lastFieldSize ?? sport.fieldSize ?? FALLBACK_FIELD_SIZE });
     } else {
       setLastFieldSize(draft.fieldSize);
       change({ fieldSize: null });
@@ -122,6 +125,25 @@ export function RuleFields({ draft, change }: RuleFieldsProps) {
               ? 'Every player at the game must get at least this many.'
               : 'No minimum - just counting.'}
           </AppText>
+          {commonMinimums.length > 0 ? (
+            <View style={styles.common}>
+              <AppText variant="caption" color="textSecondary">
+                {`Common in ${sport.name.toLowerCase()} leagues:`}
+              </AppText>
+              <View style={styles.chips}>
+                {commonMinimums.map((minimum) => (
+                  <Chip
+                    key={minimum}
+                    label={formatCount(minimum, draft.unitSingular, draft.unitPlural)}
+                    selected={minimum === draft.minPlays}
+                    onPress={() => change({ minPlays: minimum })}
+                    accessibilityLabel={`Set the minimum to ${formatCount(minimum, draft.unitSingular, draft.unitPlural)}`}
+                    testID={`team-min-choice-${minimum}`}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
         </View>
 
         <Divider />
@@ -211,6 +233,7 @@ const styles = StyleSheet.create({
   underSwitch: { paddingTop: 0 },
   // The row gap is larger than the column gap so the chips' enlarged touch areas never overlap.
   chips: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.sm, rowGap: Spacing.md },
+  common: { gap: Spacing.sm },
   stepperRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

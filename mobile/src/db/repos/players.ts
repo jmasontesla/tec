@@ -29,6 +29,7 @@ export function playerFromRow(r: PlayerRow): Player {
 
 export const MAX_NAME_LENGTH = 60;
 export const MAX_NUMBER_LENGTH = 4;
+export const MAX_NOTE_LENGTH = 200;
 
 /** Tidy a name / number pair typed or scanned by the user. */
 export function cleanDraft(draft: PlayerDraft): Required<PlayerDraft> {
@@ -36,7 +37,7 @@ export function cleanDraft(draft: PlayerDraft): Required<PlayerDraft> {
     name: clampText(draft.name.replace(/\s+/g, ' ').trim(), MAX_NAME_LENGTH),
     // Spaces go first, so that " #12 " and "# 12" both lose their "#".
     number: clampText(draft.number.replace(/\s+/g, '').replace(/^#+/, ''), MAX_NUMBER_LENGTH),
-    note: clampText((draft.note ?? '').trim(), 200),
+    note: clampText((draft.note ?? '').trim(), MAX_NOTE_LENGTH),
   };
 }
 

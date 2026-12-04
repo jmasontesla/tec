@@ -89,8 +89,9 @@ function Form({ game, onClose, onSave }: Omit<GameDetailsSheetProps, 'visible'>)
 
 const styles = StyleSheet.create({
   form: { gap: Spacing.lg },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  rowText: { flex: 1, gap: 2 },
+  // On a narrow phone the stepper drops under the label instead of squeezing it.
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.md },
+  rowText: { flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 150, gap: 2 },
   actions: { flexDirection: 'row', gap: Spacing.md },
   action: { flex: 1 },
 });

@@ -109,6 +109,16 @@ export const MIGRATIONS: readonly string[] = [
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
+/** The data on this device was written by a newer version of the app than the one running. */
+export class NewerDataError extends Error {
+  constructor(dataVersion: number) {
+    super(
+      `This data was saved by a newer version of the app (data version ${dataVersion}, app supports ${SCHEMA_VERSION}). Please update the app.`
+    );
+    this.name = 'NewerDataError';
+  }
+}
+
 /**
  * Bring a database up to the current schema. Safe to call on every launch.
  * Throws if the database was written by a newer version of the app.
@@ -119,11 +129,7 @@ export async function migrate(driver: SqlDriver): Promise<void> {
 
   const row = await driver.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
   let version = row?.user_version ?? 0;
-  if (version > SCHEMA_VERSION) {
-    throw new Error(
-      `This data was saved by a newer version of the app (data version ${version}, app supports ${SCHEMA_VERSION}). Please update the app.`
-    );
-  }
+  if (version > SCHEMA_VERSION) throw new NewerDataError(version);
   while (version < SCHEMA_VERSION) {
     await driver.execAsync('BEGIN');
     try {

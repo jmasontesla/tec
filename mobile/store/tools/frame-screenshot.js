@@ -4,49 +4,89 @@
  *
  *   node frame-screenshot.js <screenshot.png> <out.png> <width> <height> "<headline>" ["<small line>"] [phone|tablet]
  *
- * Needs Playwright (`npx playwright install chromium` once) and the Inter font
- * (falls back to the system sans-serif).
+ * Use "|" in the headline or the small line for a line break.
+ * Needs Playwright (`npm install --no-save playwright`, then `npx playwright install chromium`, once)
+ * and the Inter font (falls back to the system sans-serif). make-screenshots.js uses this file too.
  */
-const { chromium } = require('playwright');
 const fs = require('fs');
 
-const [, , input, output, w, h, headline, sub = '', kind = 'phone'] = process.argv;
-if (!input || !output || !w || !h || !headline) {
-  console.error('usage: node frame-screenshot.js <screenshot.png> <out.png> <width> <height> "<headline>" ["<small line>"] [phone|tablet]');
-  process.exit(1);
-}
-const width = Number(w);
-const height = Number(h);
-const data = fs.readFileSync(input).toString('base64');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const lines = (s) => (s ? s.split('|').length : 0);
 
-// All sizes are fractions of the picture width so one layout serves every store size.
-const u = width / 100;
-const tablet = kind === 'tablet';
-const headSize = tablet ? 4.6 * u : 7.4 * u;
-const subSize = tablet ? 2.3 * u : 3.7 * u;
-const topPad = tablet ? 5.5 * u : 9 * u;
-const frameWidth = tablet ? 74 * u : 80 * u;
-const bezel = tablet ? 1.5 * u : 2.2 * u;
-const radius = tablet ? 3.4 * u : 9 * u;
+/**
+ * Where everything goes. All sizes are fractions of the picture width so one
+ * layout serves every store size.
+ */
+function layout({ width, height, headline, sub = '', kind = 'phone' }) {
+  const u = width / 100;
+  const tablet = kind === 'tablet';
+  const headSize = (tablet ? 4.6 : 7.4) * u;
+  const subSize = (tablet ? 2.3 : 3.7) * u;
+  const topPad = (tablet ? 5.5 : 9) * u;
+  const frameWidth = (tablet ? 74 : 80) * u;
+  const bezel = (tablet ? 1.5 : 2.2) * u;
+  const radius = (tablet ? 3.4 : 9) * u;
+  const subGap = 2.2 * u;
+  const frameTop =
+    topPad + headSize * 1.08 * lines(headline) + (sub ? subSize * 1.3 * lines(sub) + subGap : 0) + (tablet ? 4.5 : 7) * u;
+  return {
+    u,
+    headSize,
+    subSize,
+    topPad,
+    frameWidth,
+    bezel,
+    radius,
+    subGap,
+    frameTop,
+    /** Width the screenshot is drawn at inside the frame. */
+    imageWidth: frameWidth - 2 * bezel,
+    /** Height available for the screenshot before it runs off the bottom of the picture. */
+    imageRoom: height - frameTop - bezel,
+  };
+}
 
-const html = `<html><body style="margin:0">
+function html({ width, height, headline, sub = '', kind = 'phone', imageBase64 }) {
+  const l = layout({ width, height, headline, sub, kind });
+  const br = (s) => esc(s).replace(/\|/g, '<br/>');
+  return `<html><body style="margin:0">
 <div style="width:${width}px;height:${height}px;overflow:hidden;position:relative;background:linear-gradient(160deg,#2F6BFF 0%,#163FB0 100%);font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#fff;text-align:center">
-  <div style="padding:${topPad}px ${6 * u}px 0">
-    <div style="font-size:${headSize}px;font-weight:800;letter-spacing:${-0.035 * headSize}px;line-height:1.08">${esc(headline).replace(/\|/g, '<br/>')}</div>
-    ${sub ? `<div style="font-size:${subSize}px;font-weight:500;line-height:1.3;margin-top:${2.2 * u}px;opacity:.88">${esc(sub).replace(/\|/g, '<br/>')}</div>` : ''}
+  <div style="padding:${l.topPad}px ${6 * l.u}px 0">
+    <div style="font-size:${l.headSize}px;font-weight:800;letter-spacing:${-0.035 * l.headSize}px;line-height:1.08">${br(headline)}</div>
+    ${sub ? `<div style="font-size:${l.subSize}px;font-weight:500;line-height:1.3;margin-top:${l.subGap}px;opacity:.88">${br(sub)}</div>` : ''}
   </div>
-  <div style="position:absolute;left:${(width - frameWidth) / 2}px;top:${topPad + headSize * 1.08 * (headline.split('|').length) + (sub ? subSize * 1.3 * sub.split('|').length + 2.2 * u : 0) + (tablet ? 4.5 : 7) * u}px;width:${frameWidth}px;box-sizing:border-box;background:#0B1220;border-radius:${radius}px;padding:${bezel}px;box-shadow:0 ${3 * u}px ${8 * u}px rgba(4,12,40,.45)">
-    <img src="data:image/png;base64,${data}" style="display:block;width:100%;border-radius:${radius - bezel}px" />
+  <div style="position:absolute;left:${(width - l.frameWidth) / 2}px;top:${l.frameTop}px;width:${l.frameWidth}px;box-sizing:border-box;background:#0B1220;border-radius:${l.radius}px;padding:${l.bezel}px;box-shadow:0 ${3 * l.u}px ${8 * l.u}px rgba(4,12,40,.45)">
+    <img src="data:image/png;base64,${imageBase64}" style="display:block;width:100%;border-radius:${l.radius - l.bezel}px" />
   </div>
 </div></body></html>`;
+}
 
-(async () => {
-  const browser = await chromium.launch();
+/** Draw one framed picture. `browser` is a Playwright browser; `input` a PNG path or Buffer. */
+async function frame(browser, { input, output, width, height, headline, sub = '', kind = 'phone' }) {
+  const data = Buffer.isBuffer(input) ? input : fs.readFileSync(input);
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-  await page.setContent(html);
-  await page.waitForTimeout(400);
+  await page.setContent(html({ width, height, headline, sub, kind, imageBase64: data.toString('base64') }));
+  await page.waitForTimeout(300);
+  // omitBackground stays false: store pictures must not have transparency.
   await page.screenshot({ path: output, clip: { x: 0, y: 0, width, height } });
-  await browser.close();
-  console.log('wrote', output);
-})();
+  await page.close();
+}
+
+module.exports = { frame, layout };
+
+if (require.main === module) {
+  const [, , input, output, w, h, headline, sub = '', kind = 'phone'] = process.argv;
+  if (!input || !output || !w || !h || !headline) {
+    console.error(
+      'usage: node frame-screenshot.js <screenshot.png> <out.png> <width> <height> "<headline>" ["<small line>"] [phone|tablet]',
+    );
+    process.exit(1);
+  }
+  (async () => {
+    const { chromium } = require('playwright');
+    const browser = await chromium.launch();
+    await frame(browser, { input, output, width: Number(w), height: Number(h), headline, sub, kind });
+    await browser.close();
+    console.log('wrote', output);
+  })();
+}

@@ -154,7 +154,8 @@ export function presetSummary(preset: SportPreset): string {
       : `counting ${preset.unitPlural} with no minimum`,
   ];
   if (preset.fieldSize != null) parts.push(`${preset.fieldSize} on the field`);
-  parts.push(`${preset.periodCount} ${periodWord(preset.periodName, preset.periodCount).toLowerCase()}`);
+  // "in a game" keeps the game length apart from the minimum when both are counted in quarters.
+  parts.push(`${preset.periodCount} ${periodWord(preset.periodName, preset.periodCount).toLowerCase()} in a game`);
   return parts.join(', ');
 }
 

@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -14,7 +14,7 @@ import type { GameSummary, Team } from '@/domain/types';
 
 import { GamesTab } from './GamesTab';
 import { LineupsTab } from './LineupsTab';
-import { useBackTo } from './navigation';
+import { useBackTo, useOpenScreen } from './navigation';
 import { RosterTab } from './RosterTab';
 import { LoadFailedScreen, LoadingScreen, TeamNotFoundScreen } from './States';
 import { teamSubtitle } from './teamDraft';
@@ -32,7 +32,8 @@ export function TeamHubScreen() {
 }
 
 function TeamHub({ team }: { team: Team }) {
-  const router = useRouter();
+  // Every way out of the hub goes through this, so a double tap never opens a screen twice.
+  const open = useOpenScreen();
   const goBack = useBackTo();
   const teamId = team.id;
   const [tab, setTab] = useState<TeamTab>('roster');
@@ -47,7 +48,7 @@ function TeamHub({ team }: { team: Team }) {
   const liveGame = gameList.find((game) => game.status === 'live');
 
   const openGame = (game: GameSummary) =>
-    router.push(
+    open(
       game.status === 'live'
         ? { pathname: '/game/[gameId]', params: { gameId: game.id } }
         : { pathname: '/game/[gameId]/summary', params: { gameId: game.id } }
@@ -63,13 +64,13 @@ function TeamHub({ team }: { team: Team }) {
           <IconButton
             icon="share-outline"
             accessibilityLabel="Share this roster"
-            onPress={() => router.push({ pathname: '/team/[teamId]/share', params: { teamId } })}
+            onPress={() => open({ pathname: '/team/[teamId]/share', params: { teamId } })}
             testID="team-share"
           />
           <IconButton
             icon="create-outline"
             accessibilityLabel="Edit team"
-            onPress={() => router.push({ pathname: '/team/[teamId]/edit', params: { teamId } })}
+            onPress={() => open({ pathname: '/team/[teamId]/edit', params: { teamId } })}
             testID="team-edit"
           />
         </>
@@ -81,7 +82,7 @@ function TeamHub({ team }: { team: Team }) {
           rosterEmpty={players.data !== undefined && roster.length === 0}
           ready={players.data !== undefined && games.data !== undefined}
           onResume={openGame}
-          onStart={() => router.push({ pathname: '/game/new', params: { teamId } })}
+          onStart={() => open({ pathname: '/game/new', params: { teamId } })}
         />
       }
       testID="team-screen">
@@ -101,11 +102,11 @@ function TeamHub({ team }: { team: Team }) {
         <RosterTab
           players={roster}
           onAddPlayer={() =>
-            router.push({ pathname: '/team/[teamId]/player/[playerId]', params: { teamId, playerId: 'new' } })
+            open({ pathname: '/team/[teamId]/player/[playerId]', params: { teamId, playerId: 'new' } })
           }
-          onImport={() => router.push({ pathname: '/team/[teamId]/import', params: { teamId } })}
+          onImport={() => open({ pathname: '/team/[teamId]/import', params: { teamId } })}
           onOpenPlayer={(player) =>
-            router.push({ pathname: '/team/[teamId]/player/[playerId]', params: { teamId, playerId: player.id } })
+            open({ pathname: '/team/[teamId]/player/[playerId]', params: { teamId, playerId: player.id } })
           }
         />
       ) : null}
@@ -116,10 +117,10 @@ function TeamHub({ team }: { team: Team }) {
         <LineupsTab
           lineups={lineupList}
           onOpenLineup={(lineup) =>
-            router.push({ pathname: '/team/[teamId]/lineup/[lineupId]', params: { teamId, lineupId: lineup.id } })
+            open({ pathname: '/team/[teamId]/lineup/[lineupId]', params: { teamId, lineupId: lineup.id } })
           }
           onNewLineup={() =>
-            router.push({ pathname: '/team/[teamId]/lineup/[lineupId]', params: { teamId, lineupId: 'new' } })
+            open({ pathname: '/team/[teamId]/lineup/[lineupId]', params: { teamId, lineupId: 'new' } })
           }
         />
       ) : null}

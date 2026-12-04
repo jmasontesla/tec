@@ -175,6 +175,12 @@ export const Typography: Record<TextVariant, TextStyle> = {
   number: { fontSize: 22, lineHeight: 26, fontWeight: '800', fontFamily: ROUNDED, fontVariant: ['tabular-nums'] },
 };
 
+/**
+ * A window shorter than this is a phone on its side (or a small split-screen window):
+ * there is no room for bars pinned above and below the content.
+ */
+export const SHORT_WINDOW_HEIGHT = 480;
+
 /** Colours offered for team badges. All have enough contrast for white text. */
 export const TEAM_COLORS = [
   '#1B4FD8', // blue

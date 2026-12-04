@@ -18,6 +18,8 @@ export interface CountPillProps {
   total: number;
   minPlays: number;
   standing: Standing;
+  /** A narrower pill (no check mark, less padding) for the places where it shares a line with something else. */
+  compact?: boolean;
 }
 
 /**
@@ -26,12 +28,12 @@ export interface CountPillProps {
  * brand blue; the check mark means "met" for anyone who cannot tell the
  * colours apart.
  */
-export function CountPill({ total, minPlays, standing }: CountPillProps) {
+export function CountPill({ total, minPlays, standing, compact = false }: CountPillProps) {
   const { colors } = useTheme();
   const tone = toneColors(colors, standingTone(standing));
   return (
-    <View style={[styles.pill, { backgroundColor: tone.bg }]}>
-      {standing === 'met' ? <Icon name="checkmark-sharp" size={12} color={tone.fg} /> : null}
+    <View style={[styles.pill, compact && styles.pillCompact, { backgroundColor: tone.bg }]}>
+      {standing === 'met' && !compact ? <Icon name="checkmark-sharp" size={12} color={tone.fg} /> : null}
       <AppText variant="label" color={tone.fg} weight="800" numberOfLines={1} maxFontSizeMultiplier={TILE_FONT_SCALE} style={styles.pillText}>
         {countText(total, minPlays)}
       </AppText>
@@ -71,6 +73,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
     paddingHorizontal: 7,
   },
+  pillCompact: { paddingHorizontal: 6 },
   pillText: { fontVariant: ['tabular-nums'], lineHeight: 18 },
   bar: { height: 4, borderRadius: 2, overflow: 'hidden' },
   barFill: { height: 4, borderRadius: 2 },

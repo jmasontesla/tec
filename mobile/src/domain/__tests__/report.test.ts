@@ -367,15 +367,42 @@ describe('buildGameReport', () => {
     expect(buildGameReport(await f.detail()).isFinal).toBe(true);
   });
 
-  // BUG in src/domain/report.ts (shared code, not edited here): with exactly one counted player
-  // who met the minimum the headline reads "All 1 players met the minimum of 3 plays." Remove
-  // `.failing` once the wording handles a single player.
-  it.failing('reads naturally when only one player was counted', async () => {
+  it('reads naturally when only one player was counted', async () => {
     const f = await startGame(FOOTBALL, ROSTER.slice(0, 1));
+    expect(buildGameReport(await f.detail()).headline).toBe('0 of 1 player met the minimum of 3 plays. 1 is short.');
     await count(f, ['ava'], 3);
     const report = buildGameReport(await f.detail());
     expect(report.allMet).toBe(true);
-    expect(report.headline).not.toMatch(/\b1 players\b/);
+    expect(report.headline).toBe('The one player counted met the minimum of 3 plays.');
+  });
+
+  it('says there was no minimum instead of "met the minimum of 0 plays"', async () => {
+    const f = await startGame(FOOTBALL, ROSTER.slice(0, 2), { minPlays: 0 });
+    await count(f, ['ava'], 2);
+    const detail = await f.detail();
+    const report = buildGameReport(detail);
+    expect(report.headline).toBe('No minimum was set for this game.');
+    expect(report.headlineTone).toBe('info');
+    const text = reportText(detail);
+    expect(text).toContain('Minimum: none | Plays counted: 2');
+    expect(text).toContain('\nPLAYERS\n');
+    expect(text).not.toContain('MET THE MINIMUM');
+    const html = reportHtml(detail);
+    expect(html).toContain('<p class="headline info">No minimum was set for this game.</p>');
+    expect(html).toContain('Minimum: <b>none</b>');
+  });
+
+  it('gives the headline a tone: ok, warn, or info when there is nothing to judge', async () => {
+    const f = await startGame(FOOTBALL, ROSTER.slice(0, 2));
+    expect(buildGameReport(await f.detail()).headlineTone).toBe('warn');
+    await count(f, ['ava', 'ben'], 3);
+    expect(buildGameReport(await f.detail()).headlineTone).toBe('ok');
+    await setPlayerStatus(f.t.db, f.gameId, f.id.ava, 'absent', '');
+    await setPlayerStatus(f.t.db, f.gameId, f.id.ben, 'exempt', '');
+    const detail = await f.detail();
+    expect(buildGameReport(detail).headlineTone).toBe('info');
+    // "Nobody was counted" is not good news, so it is not shown in green.
+    expect(reportHtml(detail)).toContain('<p class="headline info">No players were counted in this game.</p>');
   });
 });
 
@@ -511,6 +538,7 @@ describe('reportHtml', () => {
     'th',
     'td',
     'b',
+    'br',
     'span',
   ]);
 
@@ -563,6 +591,36 @@ describe('reportHtml', () => {
     expect(cal).toContain('<td class="total"></td>');
     const gus = html.split('\n').find((line) => line.includes('Gus Gray'));
     expect(gus).toContain('<td class="total">0</td>');
+  });
+
+  it('shows the total of a player who was counted before being marked absent', async () => {
+    const f = await startGame(FOOTBALL, ROSTER.slice(0, 2));
+    await count(f, ['ava', 'ben'], 2);
+    await setPlayerStatus(f.t.db, f.gameId, f.id.ava, 'absent', 'Left early');
+    const detail = await f.detail();
+    const ava = reportHtml(detail)
+      .split('\n')
+      .find((line) => line.includes('Ava Adams'));
+    expect(ava).toContain('<td class="total">2</td>');
+    expect(reportText(detail)).toContain('#10 Ava Adams: absent (Left early), played 2');
+  });
+
+  it('has three places to sign and says whose count it is', async () => {
+    const f = await startGame(FOOTBALL, ROSTER.slice(0, 2));
+    const html = reportHtml(await f.detail());
+    expect(html).toContain('<div>Coach signature</div>');
+    expect(html).toContain('<div>Opposing coach</div>');
+    expect(html).toContain('<div>League official</div>');
+    expect(html).toContain('This sheet is the team&#39;s own count.');
+    // No time is printed unless the caller says when the sheet was made.
+    expect(html).not.toContain('Report made');
+  });
+
+  it('prints when the sheet was made, when told', async () => {
+    const f = await startGame(FOOTBALL, ROSTER.slice(0, 2));
+    const createdAt = new Date(2026, 8, 12, 15, 42).getTime();
+    const html = reportHtml(await f.detail(), { createdAt });
+    expect(html).toContain('Tracked with MinPlay &middot; Report made Sat, Sep 12, 2026 at 3:42 PM<br />');
   });
 
   it('has a column per period, including overtime, and leaves zeros blank', async () => {

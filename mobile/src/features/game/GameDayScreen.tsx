@@ -5,7 +5,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { GameDetailsSheet } from '@/components/GameDetailsSheet';
 import { gameTitle } from '@/components/GameRow';
 import { AppText, Banner, Button, EmptyState, IconButton, Screen, useDialogs } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { MAX_CONTENT_WIDTH, Spacing } from '@/constants/theme';
 import { formatCount, gameTotals } from '@/domain/stats';
 import type { GameDetail, ID } from '@/domain/types';
 import { formatRelativeDate } from '@/lib/dates';
@@ -59,8 +59,9 @@ export function GameDayScreen({ gameId }: { gameId: ID }) {
         ) : (
           <EmptyState
             icon="help-circle-outline"
-            title="This game is no longer here"
-            message="It may have been deleted, along with its team."
+            // When the game could not even be read, say what went wrong instead of guessing.
+            title={error ? 'This game could not be opened' : 'This game is no longer here'}
+            message={error ?? 'It may have been deleted, along with its team.'}
             actionLabel="Go to the home screen"
             actionIcon="home-outline"
             onAction={() => router.replace('/')}
@@ -162,6 +163,17 @@ function GameBoard({ detail, error, controller }: GameBoardProps) {
   const minimum =
     game.minPlays > 0 ? `min ${formatCount(game.minPlays, game.unitSingular, game.unitPlural)}` : 'no minimum';
 
+  const allMetBanner = everyoneMet ? (
+    <Banner
+      tone="success"
+      icon="checkmark-circle"
+      title="Everyone has reached the minimum"
+      message={`${totals.met} of ${totals.eligible} players have ${formatCount(game.minPlays, game.unitSingular, game.unitPlural)} or more.`}
+      style={styles.allMet}
+      testID="game-all-met"
+    />
+  ) : null;
+
   return (
     <Screen
       title={opponent ? gameTitle(game) : team.name}
@@ -250,20 +262,14 @@ function GameBoard({ detail, error, controller }: GameBoardProps) {
         onOpen={openPlayer}
         emptyMessage={emptyFilterMessage(live ? filter : 'all', game.unitPlural)}
         onShowAll={live && filter !== 'all' ? () => changeFilter('all') : undefined}
-        header={
-          everyoneMet ? (
-            <Banner
-              tone="success"
-              icon="checkmark-circle"
-              title="Everyone has reached the minimum"
-              message={`${totals.met} of ${totals.eligible} players have ${formatCount(game.minPlays, game.unitSingular, game.unitPlural)} or more.`}
-              testID="game-all-met"
-            />
-          ) : null
-        }
+        // While the game is being played the notice goes UNDER the players: appearing above them it
+        // would push every tile down at the very moment the coach is tapping. (The strip at the top
+        // turns green and a message pops up, so the moment is not missed.)
+        header={live ? null : allMetBanner}
         footer={
           live ? (
             <View style={styles.tail}>
+              {allMetBanner}
               <AppText variant="caption" color="textSecondary" align="center">
                 Press and hold a player to mark them absent or fix a count.
               </AppText>
@@ -321,4 +327,6 @@ const styles = StyleSheet.create({
   wide: { maxWidth: '100%' },
   notices: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, gap: Spacing.sm },
   tail: { alignItems: 'center', gap: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: Spacing.sm },
+  // Full width on a phone, a readable width in the middle of a tablet.
+  allMet: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' },
 });

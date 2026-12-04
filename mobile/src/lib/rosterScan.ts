@@ -16,6 +16,8 @@ import { parseRosterLines, type OcrLine, type ParsedPlayer, type RosterParseResu
 
 import { isTextRecognitionAvailable, recognizeText } from '../../modules/roster-ocr';
 
+import { clearScanLeftovers } from './files';
+
 /** True when this build can read the text in a photo. */
 export const canReadRosterPhotos: boolean = isTextRecognitionAvailable;
 
@@ -160,6 +162,9 @@ export async function readRosterFromImages(uris: readonly string[]): Promise<Ros
     }
   } finally {
     for (const uri of uris) discardTempPhoto(uri);
+    // The scanner and the pickers keep their own copies of each page as well (on Android the
+    // original stays behind when the page is handed to the app). Every page has been read by now.
+    clearScanLeftovers();
   }
   return { ...mergeRosterResults(results), linesRead };
 }

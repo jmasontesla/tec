@@ -19,7 +19,7 @@ export function LineupsTab({ lineups, onOpenLineup, onNewLineup }: LineupsTabPro
   if (lineups.length === 0) {
     return (
       <View>
-        <EmptyState icon="albums-outline" title="No lineups yet" message={WHAT_LINEUPS_ARE_FOR} testID="lineups-empty" />
+        <EmptyState icon="people-outline" title="No lineups yet" message={WHAT_LINEUPS_ARE_FOR} testID="lineups-empty" />
         <View style={styles.emptyActions}>
           <Button title="New lineup" icon="add" size="lg" fullWidth onPress={onNewLineup} testID="team-new-lineup" />
         </View>
@@ -39,7 +39,7 @@ export function LineupsTab({ lineups, onOpenLineup, onNewLineup }: LineupsTabPro
             subtitle={
               lineup.playerIds.length > 0 ? formatCount(lineup.playerIds.length, 'player', 'players') : 'No players yet'
             }
-            icon="albums-outline"
+            icon="people-outline"
             onPress={() => onOpenLineup(lineup)}
             divider={index < lineups.length - 1}
             testID={`lineup-row-${index}`}

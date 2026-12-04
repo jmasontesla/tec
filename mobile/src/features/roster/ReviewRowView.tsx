@@ -6,7 +6,15 @@ import { Radius, Spacing, toneColors } from '@/constants/theme';
 import { MAX_NAME_LENGTH, MAX_NUMBER_LENGTH } from '@/db/repos/players';
 import { useTheme } from '@/state/settings';
 
-import { rowLabel, rowReasons, type ReviewAction, type ReviewRow, type RowStatus } from './reviewModel';
+import {
+  rowLabel,
+  rowReasons,
+  sourceWorthShowing,
+  type ReviewAction,
+  type ReviewRow,
+  type RowStatus,
+} from './reviewModel';
+import type { ViewInstance } from './useKeepFocusedVisible';
 
 /** Width of the jersey-number column; the list header lines up with it. */
 export const NUMBER_COLUMN_WIDTH = 68;
@@ -28,8 +36,8 @@ export interface ReviewRowViewProps {
   autoFocus: boolean;
   dispatch: Dispatch<ReviewAction>;
   onRemove: (row: ReviewRow, index: number) => void;
-  onFieldFocus: (row: View | null) => void;
-  onFieldBlur: (row: View | null) => void;
+  onFieldFocus: (row: ViewInstance | null) => void;
+  onFieldBlur: (row: ViewInstance | null) => void;
 }
 
 /**
@@ -54,13 +62,14 @@ export const ReviewRowView = memo(function ReviewRowView({
   onFieldBlur,
 }: ReviewRowViewProps) {
   const { colors } = useTheme();
-  const box = useRef<View>(null);
+  const box = useRef<ViewInstance>(null);
 
   const status: RowStatus = { blank, needsName, onTeam, numberTwice, clash, willSave: false };
   const reasons = rowReasons(row, status);
   const leftOut = onTeam && !row.includeAnyway;
   const tone = needsName ? toneColors(colors, 'danger') : toneColors(colors, 'warning');
   const flagged = reasons.length > 0;
+  const readAs = sourceWorthShowing(row);
   const position = `row ${index + 1}`;
   const testID = `review-row-${index}`;
 
@@ -119,11 +128,11 @@ export const ReviewRowView = memo(function ReviewRowView({
           <Icon name="alert-circle" size={18} color={tone.fg} />
           <View style={styles.reasonText}>
             <AppText variant="label" color={tone.fg}>
-              {reasons.join(' · ')}
+              {reasons.join(' \u00B7 ')}
             </AppText>
-            {row.unsure && row.source ? (
+            {readAs ? (
               <AppText variant="caption" color={tone.fg} numberOfLines={2}>
-                Read as: {row.source}
+                Read as: {readAs}
               </AppText>
             ) : null}
           </View>

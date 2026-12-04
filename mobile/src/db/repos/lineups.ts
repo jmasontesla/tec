@@ -2,6 +2,9 @@ import type { AppDatabase, Tx } from '../database';
 import type { ID, Lineup } from '../../domain/types';
 import { clampText } from './teams';
 
+/** Longest name a lineup can have ("Offense", "Kickoff return"). */
+export const MAX_LINEUP_NAME_LENGTH = 30;
+
 interface LineupRow {
   id: string;
   team_id: string;
@@ -67,7 +70,7 @@ export interface LineupInput {
 /** Create a lineup, or replace the name and members of an existing one. */
 export function saveLineup(db: AppDatabase, input: LineupInput): Promise<Lineup> {
   return db.write(['lineups'], async (tx) => {
-    const name = clampText(input.name.replace(/\s+/g, ' ').trim(), 30);
+    const name = clampText(input.name.replace(/\s+/g, ' ').trim(), MAX_LINEUP_NAME_LENGTH);
     if (!name) throw new Error('Give the lineup a name.');
     const now = tx.env.now();
     let id = input.id;

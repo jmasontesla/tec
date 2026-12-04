@@ -55,14 +55,7 @@ export function StatusStrip({
             testID="period-prev"
           />
           <View style={styles.periodLabel} accessible accessibilityLabel={label}>
-            <AppText
-              variant="label"
-              align="center"
-              numberOfLines={2}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              maxFontSizeMultiplier={1.2}
-              testID="period-label">
+            <AppText variant="label" align="center" numberOfLines={2} maxFontSizeMultiplier={1.2} testID="period-label">
               {label}
             </AppText>
           </View>
@@ -101,7 +94,8 @@ export function StatusStrip({
               variant="bodyStrong"
               color={allMet ? 'successStrong' : 'text'}
               weight="700"
-              numberOfLines={1}
+              // On the narrowest phones "12/15 met" wraps onto two lines rather than being cut off.
+              numberOfLines={2}
               maxFontSizeMultiplier={1.2}
               style={styles.metText}
               testID="game-met">
@@ -119,7 +113,7 @@ const styles = StyleSheet.create({
   strip: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.xs,
     paddingVertical: Spacing.xs,
     alignItems: 'center',
   },
@@ -129,15 +123,17 @@ const styles = StyleSheet.create({
     minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: 6,
   },
-  period: { flex: 1.5, flexDirection: 'row', alignItems: 'center' },
-  periodLabel: { flex: 1, minWidth: 48 },
+  period: { flexShrink: 1, flexDirection: 'row', alignItems: 'center' },
+  // A fixed width keeps the arrows in the same place whatever the label says. It can shrink on the
+  // narrowest phones, but never below one word ("Overtime"), so a long label wraps between words.
+  periodLabel: { width: 88, flexShrink: 1, minWidth: 64, paddingHorizontal: 2 },
   rule: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', marginVertical: Spacing.sm },
   // Wide enough for a three-digit total, so the strip does not shift as the count grows.
-  total: { minWidth: 58, alignItems: 'center' },
+  total: { minWidth: 54, alignItems: 'center' },
   totalNumber: { fontSize: 26, lineHeight: 30 },
-  met: { flex: 1, minWidth: 74, gap: Spacing.xs, paddingRight: Spacing.xs },
+  met: { flex: 1, minWidth: 72, gap: Spacing.xs, paddingHorizontal: Spacing.xs },
   metLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
-  metText: { fontVariant: ['tabular-nums'] },
+  metText: { flexShrink: 1, fontVariant: ['tabular-nums'] },
 });

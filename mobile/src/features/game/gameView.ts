@@ -153,7 +153,7 @@ export function shortPlayersMessage(players: readonly GamePlayer[], minPlays: nu
   return `${lead}: ${list}.`;
 }
 
-/** "Q1 3 · Q2 2" - a player's counted plays for each segment they played in. */
+/** "Q1 3 · Q2 2" (or "Inn 1: 1 · Inn 2: 1") - a player's counted plays for each segment they played in. */
 export function periodBreakdown(
   counts: Record<number, number> | undefined,
   label: (period: number) => string
@@ -163,6 +163,10 @@ export function periodBreakdown(
     .map(Number)
     .filter((period) => counts[period] > 0)
     .sort((a, b) => a - b)
-    .map((period) => `${label(period)} ${counts[period]}`)
+    .map((period) => {
+      const name = label(period);
+      // "Q1 3" reads fine; "Inn 1 1" does not, so labels with a space get a colon: "Inn 1: 1".
+      return `${name}${name.includes(' ') ? ':' : ''} ${counts[period]}`;
+    })
     .join(' · ');
 }

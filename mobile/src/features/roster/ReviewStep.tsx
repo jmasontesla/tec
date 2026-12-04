@@ -38,14 +38,19 @@ export function ReviewStep({ team, players, found, onDiscard }: ReviewStepProps)
   // "already on the team" for the moment between saving and leaving the screen.
   const [rosterAtSave, setRosterAtSave] = useState<readonly Player[] | null>(null);
   const review = useReviewRows(found, rosterAtSave ?? players);
+  /** The players are in the database: nothing is left to lose, and the screen is on its way out. */
+  const [saved, setSaved] = useState(false);
   const asking = useRef(false);
+  /** Set the moment saving starts (state only catches up a render later), so a second tap cannot save twice. */
+  const saveStarted = useRef(false);
 
   const { drafts, needName } = review.summary;
   const count = drafts.length;
   const hasUnsavedRows = review.statuses.some((status) => !status.blank);
 
   const leave = async () => {
-    if (saving || asking.current) return;
+    // While the players are being saved, going back waits: the screen leaves by itself a moment later.
+    if (saving || saveStarted.current || asking.current) return;
     if (hasUnsavedRows) {
       asking.current = true;
       const discard = await confirm({
@@ -63,12 +68,15 @@ export function ReviewStep({ team, players, found, onDiscard }: ReviewStepProps)
 
   // The Android back button, the iOS back swipe and the browser's back button
   // would all leave the screen without asking; this routes them through `leave`.
-  const allowLeaving = usePreventRemove(hasUnsavedRows && rosterAtSave === null, () => {
+  // It stays on while saving. If the screen could be left in that moment, the step back that
+  // follows a save would be taken from the team's own screen and drop the coach on the home screen.
+  const allowLeaving = usePreventRemove(hasUnsavedRows && !saved, () => {
     void leave();
   });
 
   const save = async () => {
-    if (saving || count === 0) return;
+    if (saveStarted.current || count === 0) return;
+    saveStarted.current = true;
     setSaving(true);
     setRosterAtSave(players);
     try {
@@ -79,10 +87,13 @@ export function ReviewStep({ team, players, found, onDiscard }: ReviewStepProps)
         tone: 'success',
         icon: 'checkmark-circle',
       });
+      // Both in this same step: the guard comes off, and stays off, before the screen is left.
+      setSaved(true);
       allowLeaving();
       if (router.canGoBack()) router.back();
       else router.replace({ pathname: '/team/[teamId]', params: { teamId: team.id } });
     } catch (e) {
+      saveStarted.current = false;
       setSaving(false);
       setRosterAtSave(null);
       toast({ message: errorText(e, 'The players could not be added. Please try again.'), tone: 'danger' });

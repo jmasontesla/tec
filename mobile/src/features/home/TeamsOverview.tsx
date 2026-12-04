@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import type { Href } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { GameRow } from '@/components/GameRow';
@@ -17,11 +17,12 @@ export interface TeamsOverviewProps {
   recentGames: readonly GameSummary[];
   /** True when there are older finished games than the ones in `recentGames`. */
   hasOlderGames: boolean;
+  /** Go to another screen. */
+  onOpen: (href: Href) => void;
 }
 
 /** The home screen once there is at least one team: games in progress, teams, recent games. */
-export function TeamsOverview({ teams, liveGames, recentGames, hasOlderGames }: TeamsOverviewProps) {
-  const router = useRouter();
+export function TeamsOverview({ teams, liveGames, recentGames, hasOlderGames, onOpen }: TeamsOverviewProps) {
   const { colors } = useTheme();
 
   return (
@@ -35,7 +36,7 @@ export function TeamsOverview({ teams, liveGames, recentGames, hasOlderGames }: 
               icon="radio-button-on"
               title="Game in progress"
               message={liveGameMessage(game)}
-              onPress={() => router.push({ pathname: '/game/[gameId]', params: { gameId: game.id } })}
+              onPress={() => onOpen({ pathname: '/game/[gameId]', params: { gameId: game.id } })}
               // An outline and extra height, so the way back into the game is the first thing the eye lands on.
               style={[styles.banner, { borderColor: colors.primary }]}
               testID={index === 0 ? 'home-resume-game' : `home-resume-game-${index}`}
@@ -54,7 +55,7 @@ export function TeamsOverview({ teams, liveGames, recentGames, hasOlderGames }: 
               left={<TeamBadge name={team.name} color={team.color} />}
               chevron
               divider={index < teams.length - 1}
-              onPress={() => router.push({ pathname: '/team/[teamId]', params: { teamId: team.id } })}
+              onPress={() => onOpen({ pathname: '/team/[teamId]', params: { teamId: team.id } })}
               accessibilityLabel={teamSpokenLabel(team)}
               testID={`team-row-${index}`}
             />
@@ -66,7 +67,7 @@ export function TeamsOverview({ teams, liveGames, recentGames, hasOlderGames }: 
             variant="secondary"
             icon="add"
             style={styles.action}
-            onPress={() => router.push('/team/new')}
+            onPress={() => onOpen('/team/new')}
             testID="home-new-team"
           />
           <Button
@@ -74,7 +75,7 @@ export function TeamsOverview({ teams, liveGames, recentGames, hasOlderGames }: 
             variant="secondary"
             icon="qr-code-outline"
             style={styles.action}
-            onPress={() => router.push('/scan-qr')}
+            onPress={() => onOpen('/scan-qr')}
             accessibilityHint="Copies a team from another coach’s phone."
             testID="home-scan-code"
           />
@@ -92,7 +93,7 @@ export function TeamsOverview({ teams, liveGames, recentGames, hasOlderGames }: 
                 game={game}
                 showTeam
                 divider={index < recentGames.length - 1}
-                onPress={() => router.push({ pathname: '/game/[gameId]/summary', params: { gameId: game.id } })}
+                onPress={() => onOpen({ pathname: '/game/[gameId]/summary', params: { gameId: game.id } })}
                 testID={`recent-game-${index}`}
               />
             ))}

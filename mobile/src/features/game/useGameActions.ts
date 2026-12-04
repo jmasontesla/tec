@@ -12,10 +12,11 @@ import { shortPlayersMessage } from './gameView';
 import { afterOverlayCloses, errorMessage } from './overlays';
 
 /**
- * Toasts appear over the bottom bar, so the "took it back" note is kept brief:
- * it must be gone by the time the coach wants the count button again.
+ * How long the "took it back" note stays. Toasts sit at the top of the screen, clear of the
+ * count button, so this only needs to be long enough to read at a glance - and short enough
+ * that it is gone before the next undo.
  */
-const UNDO_TOAST_MS = 1600;
+const UNDO_TOAST_MS = 2000;
 
 /**
  * The game-wide actions behind the bottom bar and the menu: count, undo,

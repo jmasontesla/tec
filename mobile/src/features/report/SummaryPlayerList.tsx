@@ -26,14 +26,16 @@ export function SummaryPlayerList({ title, idPrefix, rows, report, units, footno
     <Section title={`${title} · ${rows.length}`} footnote={footnote}>
       <Card flush testID={`${idPrefix}-list`}>
         {rows.map((row, index) => {
-          const badge = rowBadge(row);
+          const badge = rowBadge(report, row);
           return (
             <PlayerRow
               key={row.playerId}
               number={row.number}
               name={row.name}
               subtitle={rowSubtitle(report, row, units)}
-              right={<Badge label={badge.label} tone={badge.tone} icon={badge.icon} style={styles.badge} />}
+              right={
+                badge ? <Badge label={badge.label} tone={badge.tone} icon={badge.icon} style={styles.badge} /> : undefined
+              }
               onPress={() => onSelect(row.playerId)}
               divider={index < rows.length - 1}
               testID={`${idPrefix}-${index}`}

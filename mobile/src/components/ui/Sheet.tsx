@@ -7,6 +7,7 @@ import { useTheme } from '@/state/settings';
 
 import { AppText } from './AppText';
 import { IconButton } from './Button';
+import { ToastHost, useToastsInSheet } from './Toast';
 
 export interface SheetProps {
   visible: boolean;
@@ -34,6 +35,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, footer, pos
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const atBottom = position === 'bottom';
+  useToastsInSheet(visible);
 
   return (
     <Modal
@@ -92,12 +94,13 @@ export function Sheet({ visible, onClose, title, subtitle, children, footer, pos
           <ScrollView
             style={styles.scroll}
             contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}>
+            keyboardShouldPersistTaps="handled">
             {children}
           </ScrollView>
           {footer ? <View style={styles.footer}>{footer}</View> : null}
         </View>
+        {/* Messages raised while the sheet is open would otherwise be hidden behind it. */}
+        <ToastHost inSheet />
       </KeyboardAvoidingView>
     </Modal>
   );

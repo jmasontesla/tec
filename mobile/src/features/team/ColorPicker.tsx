@@ -43,7 +43,8 @@ export function ColorPicker({ value, onChange }: ColorPickerProps) {
               styles.swatch,
               { borderColor: selected ? colors.text : 'transparent', opacity: pressed ? 0.7 : 1 },
             ]}>
-            <View style={[styles.fill, { backgroundColor: swatch.color }]}>
+            {/* The hairline keeps dark colours visible on a dark background (and pale ones on a light one). */}
+            <View style={[styles.fill, { backgroundColor: swatch.color, borderColor: colors.borderStrong }]}>
               {/* Team colours are picked to carry white text in both light and dark mode. */}
               {selected ? <Icon name="checkmark" size={20} color={LightPalette.onPrimary} /> : null}
             </View>
@@ -75,6 +76,7 @@ const styles = StyleSheet.create({
     width: MIN_TOUCH - 2 * RING - 6,
     height: MIN_TOUCH - 2 * RING - 6,
     borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -261,12 +261,16 @@ export const UNIT_CHOICES: readonly { singular: string; plural: string }[] = [
 /** Game segment names offered as quick picks. */
 export const PERIOD_CHOICES: readonly string[] = ['Quarter', 'Half', 'Period', 'Inning', 'Set'];
 
+/** Words that are spelled the same for one and for many ("two series"). */
+const SAME_IN_PLURAL: ReadonlySet<string> = new Set(['series', 'species']);
+
 /** Best-effort plural for a custom unit the user typed ("rep" -> "reps"). */
 export function pluralize(singular: string): string {
   const s = singular.trim().toLowerCase();
   if (!s) return '';
   const known = UNIT_CHOICES.find((u) => u.singular === s);
   if (known) return known.plural;
+  if (SAME_IN_PLURAL.has(s)) return s;
   if (/(s|x|z|ch|sh)$/.test(s)) return `${s}es`;
   if (/[^aeiou]y$/.test(s)) return `${s.slice(0, -1)}ies`;
   if (/(?:[^f]fe|[lr]f)$/.test(s)) return s.replace(/fe?$/, 'ves');

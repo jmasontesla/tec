@@ -253,6 +253,13 @@ function titleCaseWord(word: string, canBeSuffix: boolean): string {
     .join('-');
 }
 
+/** A whole word in capitals that reads as a word, not as initials: "SMITH", "LEE", "O'BRIEN" - but not "JRR". */
+function isShoutedWord(word: string): boolean {
+  const letters = word.replace(NON_LETTERS_RE, '');
+  if (letters.length < 2 || letters !== letters.toUpperCase() || letters === letters.toLowerCase()) return false;
+  return letters.length === 2 || /[AEIOUY\u00C0-\u00DC]/.test(letters);
+}
+
 function clampName(name: string): string {
   if (name.length <= MAX_NAME_LENGTH) return name;
   const cut = name.lastIndexOf(' ', MAX_NAME_LENGTH);
@@ -263,8 +270,10 @@ function clampName(name: string): string {
  * Tidy a person's name: collapse spaces, strip stray edge punctuation, flip
  * "Last, First" to "First Last", and convert ALL-CAPS or all-lowercase input
  * to Title Case (O'BRIEN -> O'Brien, SMITH-JONES -> Smith-Jones, MCDONALD ->
- * McDonald, JR/SR/II/III/IV -> Jr./Sr./II/III/IV). Mixed-case input is left
- * as typed, because the person who typed "DeShawn" or "van Dijk" knew best.
+ * McDonald, JR/SR/II/III/IV -> Jr./Sr./II/III/IV). Mixed-case words are left
+ * as typed, because the person who typed "DeShawn" or "van Dijk" knew best;
+ * only whole shouted words in an otherwise mixed-case name are calmed down
+ * ("SMITH, John" -> "John Smith").
  */
 export function tidyName(raw: string): string {
   try {
@@ -276,6 +285,12 @@ export function tidyName(raw: string): string {
       text = text
         .split(' ')
         .map((word, i) => titleCaseWord(word, i > 0))
+        .join(' ');
+    } else {
+      // Rosters often shout only the surname ("SMITH, John"). Calm those words down and leave the rest alone.
+      text = text
+        .split(' ')
+        .map((word, i) => (isShoutedWord(word) ? titleCaseWord(word, i > 0) : word))
         .join(' ');
     }
     return clampName(text);

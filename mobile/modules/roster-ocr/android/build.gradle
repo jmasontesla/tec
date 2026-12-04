@@ -14,9 +14,6 @@ android {
     // Release builds shrink code; this keeps the parts of ML Kit that are only found at run time.
     consumerProguardFiles "proguard-rules.pro"
   }
-  lintOptions {
-    abortOnError false
-  }
 }
 
 dependencies {
