@@ -1,10 +1,11 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { gameTitle } from '@/components/GameRow';
 import { AppText, Button, IconButton, Screen, SegmentedControl } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import type { Topic } from '@/db/database';
 import { useLiveQuery } from '@/db/provider';
 import { listGames } from '@/db/repos/games';
 import { listLineups } from '@/db/repos/lineups';
@@ -20,6 +21,16 @@ import { LoadFailedScreen, LoadingScreen, TeamNotFoundScreen } from './States';
 import { teamSubtitle } from './teamDraft';
 
 type TeamTab = 'roster' | 'games' | 'lineups';
+
+/** Header width taken by the back button, the two buttons on the right and the gaps around them. */
+const HEADER_BUTTONS_WIDTH = 160;
+/** Average width of one character of the header's small print at normal text size, rounded up. */
+const SUBTITLE_CHARACTER_WIDTH = 6.6;
+/** The kit's text stops growing with the phone's text-size setting at this point. */
+const MAX_TEXT_SCALE = 1.4;
+
+const GAME_TOPICS: readonly Topic[] = ['games'];
+const NO_TOPICS: readonly Topic[] = [];
 
 /** "/team/[teamId]" - a team's roster, games and lineups, and the way into a game. */
 export function TeamHubScreen() {
@@ -38,7 +49,12 @@ function TeamHub({ team }: { team: Team }) {
   const teamId = team.id;
   const [tab, setTab] = useState<TeamTab>('roster');
   const players = useLiveQuery((db) => listPlayers(db, teamId), [teamId], ['players']);
-  const games = useLiveQuery((db) => listGames(db, { teamId }), [teamId], ['games']);
+  // This screen stays alive underneath the game screen, where every counted play is a write.
+  // Adding up all of the team's games again after each play would hold the next save back, so
+  // the list only follows changes while this screen is the one being looked at (it is read
+  // afresh on the way back).
+  const focused = useIsFocused();
+  const games = useLiveQuery((db) => listGames(db, { teamId }), [teamId], focused ? GAME_TOPICS : NO_TOPICS);
   // Removing a player also takes them out of lineups, so lineups listen to roster changes too.
   const lineups = useLiveQuery((db) => listLineups(db, teamId), [teamId], ['lineups', 'players']);
 
@@ -46,6 +62,12 @@ function TeamHub({ team }: { team: Team }) {
   const gameList = games.data ?? [];
   const lineupList = lineups.data ?? [];
   const liveGame = gameList.find((game) => game.status === 'live');
+
+  // The header cuts its one-line subtitle short on narrow phones and with large text.
+  // Knowing roughly how much fits lets the minimum stay in the part that is shown.
+  const { width, fontScale } = useWindowDimensions();
+  const textScale = Math.min(Math.max(fontScale, 1), MAX_TEXT_SCALE);
+  const subtitleRoom = Math.floor((width - HEADER_BUTTONS_WIDTH) / (SUBTITLE_CHARACTER_WIDTH * textScale));
 
   const openGame = (game: GameSummary) =>
     open(
@@ -57,7 +79,7 @@ function TeamHub({ team }: { team: Team }) {
   return (
     <Screen
       title={team.name}
-      subtitle={teamSubtitle(team)}
+      subtitle={teamSubtitle(team, subtitleRoom)}
       onBack={goBack}
       headerRight={
         <>

@@ -45,6 +45,11 @@ export interface ScreenProps {
   footer?: ReactNode;
   /** Extra style for the content container. */
   contentStyle?: StyleProp<ViewStyle>;
+  /**
+   * Let the content run to the right-hand edge of the screen instead of stopping at the
+   * safe area (for a panel that is drawn up to the edge and pads its own content there).
+   */
+  bleedRight?: boolean;
   children?: ReactNode;
   testID?: string;
 }
@@ -65,6 +70,7 @@ export function Screen({
   padded = true,
   footer,
   contentStyle,
+  bleedRight = false,
   children,
   testID,
 }: ScreenProps) {
@@ -83,7 +89,7 @@ export function Screen({
 
   const sidePadding = {
     paddingLeft: (padded ? Spacing.lg : 0) + insets.left,
-    paddingRight: (padded ? Spacing.lg : 0) + insets.right,
+    paddingRight: bleedRight ? 0 : (padded ? Spacing.lg : 0) + insets.right,
   };
   const { height: windowHeight } = useWindowDimensions();
   const footerInFlow = Boolean(footer) && scroll && windowHeight < SHORT_WINDOW_HEIGHT;
@@ -112,7 +118,8 @@ export function Screen({
                 {title}
               </AppText>
               {subtitle ? (
-                <AppText variant="caption" color="textSecondary" numberOfLines={1}>
+                // Two lines, so that on a narrow phone (or with large text) the end is not cut off.
+                <AppText variant="caption" color="textSecondary" numberOfLines={2}>
                   {subtitle}
                 </AppText>
               ) : null}

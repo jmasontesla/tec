@@ -376,7 +376,8 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   emptyMessage: { maxWidth: 360 },
-  emptyAction: { marginTop: Spacing.md, alignSelf: 'stretch', maxWidth: 360, width: '100%' },
+  // Full width on a phone; on a tablet it stays in the middle, under the centred text.
+  emptyAction: { marginTop: Spacing.md, alignSelf: 'center', maxWidth: 360, width: '100%' },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',

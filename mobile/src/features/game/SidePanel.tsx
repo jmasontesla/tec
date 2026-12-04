@@ -87,7 +87,7 @@ export function SidePanel({
         {
           width: PANEL_WIDTH + insets.right,
           paddingRight: insets.right + Spacing.md,
-          paddingBottom: Math.max(insets.bottom, Spacing.md),
+          paddingBottom: Math.max(insets.bottom, Spacing.sm),
           backgroundColor: colors.surface,
           borderLeftColor: colors.border,
         },
@@ -154,16 +154,20 @@ export function SidePanel({
           <>
             <View style={[styles.fieldPill, wrongNumber && { backgroundColor: warning.bg }]}>
               {wrongNumber ? <Icon name="alert-circle" size={16} color={warning.fg} /> : null}
+              {/* Shorter than the upright wording ("4 on the field - should be 11") so it stays on one line. */}
               <AppText
                 variant="label"
                 color={wrongNumber ? warning.fg : 'textSecondary'}
-                numberOfLines={2}
+                numberOfLines={1}
                 align="center"
                 maxFontSizeMultiplier={1.2}
                 accessibilityLiveRegion="polite"
+                accessibilityLabel={
+                  wrongNumber ? `${onField} on the field, should be ${fieldSize}` : `${onField} on the field`
+                }
                 style={styles.fieldText}
                 testID="onfield-count">
-                {wrongNumber ? `${onField} on the field - should be ${fieldSize}` : `${onField} on the field`}
+                {wrongNumber ? `${onField} of ${fieldSize} on the field` : `${onField} on the field`}
               </AppText>
             </View>
             <Pressable
@@ -230,7 +234,8 @@ export function SidePanel({
 const styles = StyleSheet.create({
   panel: { borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: Spacing.md, paddingTop: Spacing.xs },
   // flexGrow lets the count button take whatever height is left over.
-  content: { flexGrow: 1, gap: Spacing.sm },
+  // The gaps are tight on purpose: on the smallest phones every point of height counts.
+  content: { flexGrow: 1, gap: 6 },
   period: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   periodLabel: { flex: 1, paddingHorizontal: 2 },
   numbers: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },

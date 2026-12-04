@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, Card } from '@/components/ui';
@@ -29,6 +29,8 @@ export interface PlayerAreaProps {
   locked: boolean;
   onToggle: (playerId: ID) => void;
   onOpen: (playerId: ID) => void;
+  /** The press on a player ended (finger or mouse button came up). */
+  onRelease?: (event: GestureResponderEvent) => void;
   /** Shown instead of the players when the current filter hides everyone. */
   emptyMessage: string;
   /** Offered under the empty message to get back to the full list. */
@@ -37,6 +39,8 @@ export interface PlayerAreaProps {
   header?: ReactNode;
   /** Drawn under the players: the hint and the "Finish game" button. */
   footer?: ReactNode;
+  /** Keep the end of the list clear of the home indicator (when no bar is pinned under the list). */
+  padBottom?: boolean;
 }
 
 /** The scrolling part of the game screen: the players as a grid of tiles or as a list. */
@@ -49,10 +53,12 @@ export function PlayerArea({
   locked,
   onToggle,
   onOpen,
+  onRelease,
   emptyMessage,
   onShowAll,
   header,
   footer,
+  padBottom = false,
 }: PlayerAreaProps) {
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -66,7 +72,7 @@ export function PlayerArea({
   return (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, padBottom && { paddingBottom: PAD + insets.bottom }]}
       onLayout={(event) => setMeasured(Math.round(event.nativeEvent.layout.width))}
       showsVerticalScrollIndicator={false}
       testID="player-area">
@@ -98,6 +104,7 @@ export function PlayerArea({
               locked={locked}
               onToggle={onToggle}
               onOpen={onOpen}
+              onRelease={onRelease}
             />
           ))}
         </View>
@@ -119,6 +126,7 @@ export function PlayerArea({
               locked={locked}
               onToggle={onToggle}
               onOpen={onOpen}
+              onRelease={onRelease}
             />
           ))}
         </Card>

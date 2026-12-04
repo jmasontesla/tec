@@ -11,16 +11,22 @@ const { withAndroidManifest } = require('expo/config-plugins');
 
 const OPTIONAL_FEATURES = ['android.hardware.camera', 'android.hardware.camera.autofocus'];
 
+/** Adds (or corrects) the two camera entries in a parsed AndroidManifest. Returns the same object. */
+function markCameraOptional(manifest) {
+  const features = manifest['uses-feature'] ?? [];
+  for (const name of OPTIONAL_FEATURES) {
+    const existing = features.find((feature) => feature.$ && feature.$['android:name'] === name);
+    if (existing) existing.$['android:required'] = 'false';
+    else features.push({ $: { 'android:name': name, 'android:required': 'false' } });
+  }
+  manifest['uses-feature'] = features;
+  return manifest;
+}
+
 module.exports = function withOptionalCamera(config) {
   return withAndroidManifest(config, (result) => {
-    const manifest = result.modResults.manifest;
-    const features = manifest['uses-feature'] ?? [];
-    for (const name of OPTIONAL_FEATURES) {
-      const existing = features.find((feature) => feature.$ && feature.$['android:name'] === name);
-      if (existing) existing.$['android:required'] = 'false';
-      else features.push({ $: { 'android:name': name, 'android:required': 'false' } });
-    }
-    manifest['uses-feature'] = features;
+    markCameraOptional(result.modResults.manifest);
     return result;
   });
 };
+module.exports.markCameraOptional = markCameraOptional;

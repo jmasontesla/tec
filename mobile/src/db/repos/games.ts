@@ -10,6 +10,7 @@ import type {
   Play,
 } from '../../domain/types';
 import { MAX_EXTRA_PERIODS, byNumber } from '../../domain/stats';
+import { isGameDate } from '../../lib/dates';
 import { listLineupsTx } from './lineups';
 import { clampInt, clampText, getTeamTx } from './teams';
 
@@ -79,20 +80,6 @@ function gamePlayerFromRow(r: GamePlayerRow): GamePlayer {
   };
 }
 
-const GAME_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** True for a real calendar day written as "YYYY-MM-DD" (so not "2026-02-30" or "2026-13-01"). */
-function isGameDate(value: string): boolean {
-  const match = GAME_DATE_PATTERN.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth[month - 1];
-}
-
 async function requireGame(tx: Tx, id: ID): Promise<Game> {
   const row = await tx.first<GameRow>('SELECT * FROM games WHERE id = ?', [id]);
   if (!row) throw new Error('That game no longer exists.');
@@ -107,6 +94,22 @@ async function requireLiveGame(tx: Tx, id: ID): Promise<Game> {
 
 async function touch(tx: Tx, gameId: ID): Promise<void> {
   await tx.run('UPDATE games SET updated_at = ? WHERE id = ?', [tx.env.now(), gameId]);
+}
+
+/**
+ * A negative correction can never be larger than the plays that are left: without this a player
+ * could be left "in debt", and the next play counted for them would not show. Run after anything
+ * that takes plays away - in one game, or (with no id) in every game.
+ */
+export async function clampNegativeAdjustmentsTx(tx: Tx, gameId?: ID): Promise<void> {
+  await tx.run(
+    `UPDATE game_players
+        SET adjustment = MAX(adjustment, -(SELECT COUNT(*) FROM play_players pp JOIN plays p ON p.id = pp.play_id
+                                            WHERE p.game_id = game_players.game_id
+                                              AND pp.player_id = game_players.player_id))
+      WHERE adjustment < 0 ${gameId === undefined ? '' : 'AND game_id = ?'}`,
+    gameId === undefined ? [] : [gameId]
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -407,16 +410,7 @@ export function undoLastPlay(db: AppDatabase, gameId: ID): Promise<Play | null> 
     if (!row) return null;
     const play = await playWithPlayers(tx, row);
     await tx.run('DELETE FROM plays WHERE id = ?', [row.id]);
-    // A negative correction can never be larger than the plays that are left: without this a
-    // player could be left "in debt", and the next play counted for them would not show.
-    await tx.run(
-      `UPDATE game_players
-          SET adjustment = MAX(adjustment, -(SELECT COUNT(*) FROM play_players pp JOIN plays p ON p.id = pp.play_id
-                                              WHERE p.game_id = game_players.game_id
-                                                AND pp.player_id = game_players.player_id))
-        WHERE game_id = ? AND adjustment < 0`,
-      [gameId]
-    );
+    await clampNegativeAdjustmentsTx(tx, gameId);
     await touch(tx, gameId);
     return play;
   });

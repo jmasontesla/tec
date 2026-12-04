@@ -92,6 +92,16 @@ describe('rule wording', () => {
     expect(teamSubtitle({ ...rules, sportKey: 'football' })).toMatch(/Tackle football · min 8 plays$/);
   });
 
+  test('a subtitle too long for its header puts the minimum first, where it cannot be cut off', () => {
+    const team = { minPlays: 8, unitSingular: 'play', unitPlural: 'plays', sportKey: 'football' };
+    const whole = teamSubtitle(team);
+    const length = Array.from(whole).length;
+    expect(teamSubtitle(team, length)).toBe(whole);
+    expect(teamSubtitle(team, length - 1)).toMatch(/ min 8 plays · Tackle football$/);
+    // same emoji in front either way
+    expect(Array.from(teamSubtitle(team, 0))[0]).toBe(Array.from(whole)[0]);
+  });
+
   test('rule summary reads as a sentence', () => {
     const base = { unitSingular: 'play', unitPlural: 'plays', periodName: 'Quarter', periodCount: 4 };
     expect(ruleSummary({ ...base, minPlays: 8, fieldSize: 11 })).toEqual({

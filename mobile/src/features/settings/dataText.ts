@@ -36,6 +36,33 @@ export function restoredMessage(result: ImportResult): string {
   return `Restored ${parts.join(', ')}`;
 }
 
+/** True for a file that holds one shared team ("Share team file"), rather than a backup of everything. */
+export function isTeamFile(file: BackupFile): boolean {
+  return file.kind === 'team';
+}
+
+/** "Sample Tigers · 16 players" - what a team file holds, for the question asked before it is added. */
+export function teamFileContents(file: BackupFile): string {
+  const name = file.teams.length === 1 ? String(file.teams[0].name ?? '').trim() : '';
+  const players = file.players.filter((p) => p.archived_at === null).length;
+  const parts = [
+    name || formatCount(file.teams.length, 'team', 'teams'),
+    formatCount(players, 'player', 'players'),
+    ...(file.games.length > 0 ? [formatCount(file.games.length, 'game', 'games')] : []),
+  ];
+  return parts.join(' · ');
+}
+
+/** "Added 1 team, 16 players" - after a team file was added. Games are only mentioned when some came with it. */
+export function addedMessage(result: ImportResult): string {
+  const parts = [
+    formatCount(result.teams, 'team', 'teams'),
+    formatCount(result.players, 'player', 'players'),
+    ...(result.games > 0 ? [formatCount(result.games, 'game', 'games')] : []),
+  ];
+  return `Added ${parts.join(', ')}`;
+}
+
 /** "Saved Sat, Sep 12, 2026 · 2 teams, 31 players, 5 games" - what a picked file holds, before it is restored. */
 export function backupContents(file: BackupFile): string {
   const holds = describeBackup(file);

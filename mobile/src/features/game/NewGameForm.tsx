@@ -295,8 +295,9 @@ const styles = StyleSheet.create({
   banner: { marginBottom: Spacing.lg },
   form: { gap: Spacing.lg },
   minimum: { gap: Spacing.sm },
-  minimumRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  minimumTitle: { flex: 1 },
+  // On a narrow phone the stepper drops under the label instead of squeezing it into three lines.
+  minimumRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.md },
+  minimumTitle: { flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 150 },
   // Tall enough that the chip's whole 48pt touch area lies inside the row.
   attendanceTop: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingLeft: Spacing.xs },
   attendanceHint: { flex: 1 },

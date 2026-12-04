@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText, Banner, Card, Chip, Divider, NumberStepper, Section, SwitchRow, useDialogs } from '@/components/ui';
+import { APP_NAME } from '@/constants/app';
 import { Spacing } from '@/constants/theme';
 import { MAX_LABEL_LENGTH } from '@/db/repos/teams';
 import { PERIOD_CHOICES, UNIT_CHOICES, getSportPreset, pluralize } from '@/domain/sports';
@@ -61,7 +62,7 @@ export function RuleFields({ draft, change }: RuleFieldsProps) {
     await dialogHasClosed();
     const typedMany = await prompt({
       title: 'And for two or more?',
-      message: `Check the word for several. MinPlay will show it like "8 ${pluralize(one)}".`,
+      message: `Check the word for several. ${APP_NAME} will show it like "8 ${pluralize(one)}".`,
       label: 'The word for several',
       initialValue: keepPlural ? draft.unitPlural : pluralize(one),
       confirmLabel: 'Use this',
@@ -149,7 +150,7 @@ export function RuleFields({ draft, change }: RuleFieldsProps) {
         <Divider />
         <SwitchRow
           title="Players on the field at once"
-          subtitle="MinPlay warns you when more or fewer players are checked."
+          subtitle={`${APP_NAME} warns you when more or fewer players are checked.`}
           value={draft.fieldSize != null}
           onValueChange={toggleFieldSize}
           testID="team-fieldsize-switch"

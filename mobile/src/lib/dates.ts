@@ -23,6 +23,24 @@ export function isValidISODate(iso: string): boolean {
   return parseISODate(iso) !== null;
 }
 
+const GAME_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * True for a real calendar day written exactly as "YYYY-MM-DD" (so not "2026-02-30", "2026-13-01"
+ * or " 2026-09-12"). The one test for a date that is about to be saved: a game's date when it is
+ * typed in, and when it arrives in a backup file.
+ */
+export function isGameDate(value: string): boolean {
+  const match = GAME_DATE_PATTERN.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth[month - 1];
+}
+
 /** Move a date by a number of days: shiftISODate("2026-09-30", 1) -> "2026-10-01". */
 export function shiftISODate(iso: string, days: number): string {
   const date = parseISODate(iso) ?? new Date();

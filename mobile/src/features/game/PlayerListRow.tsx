@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 
 import { AppText, Icon, IconButton, Jersey } from '@/components/ui';
 import { Spacing, toneColors } from '@/constants/theme';
@@ -27,6 +27,8 @@ export interface PlayerListRowProps {
   locked: boolean;
   onToggle: (playerId: ID) => void;
   onOpen: (playerId: ID) => void;
+  /** The finger came up again (after a tap or after pressing and holding). */
+  onRelease?: (event: GestureResponderEvent) => void;
 }
 
 /**
@@ -48,6 +50,7 @@ export const PlayerListRow = memo(function PlayerListRow({
   locked,
   onToggle,
   onOpen,
+  onRelease,
 }: PlayerListRowProps) {
   const { colors } = useTheme();
   const absent = status === 'absent';
@@ -60,6 +63,7 @@ export const PlayerListRow = memo(function PlayerListRow({
     <Pressable
       onPress={() => onToggle(playerId)}
       onLongPress={() => onOpen(playerId)}
+      onPressOut={onRelease}
       delayLongPress={LONG_PRESS_MS}
       disabled={locked}
       accessibilityRole="button"

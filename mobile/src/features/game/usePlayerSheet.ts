@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Platform, type GestureResponderEvent } from 'react-native';
 
 import { useDialogs } from '@/components/ui';
 import type { GamePlayer, GamePlayerStatus, ID } from '@/domain/types';
@@ -8,6 +9,16 @@ import { tapFeedback } from '@/lib/haptics';
 import type { GameSessionController } from './GameSessionController';
 import { firstName } from './gameView';
 import { afterOverlayCloses } from './overlays';
+
+/**
+ * In a browser on a touch screen, lifting the finger after pressing and holding also sends a "click"
+ * to whatever is under the finger by then: the sheet that has just opened, or the dimmed area around
+ * it. Without a guard the sheet would close the moment it appeared, or the button that happened to
+ * appear under the finger (add one, absent...) would be pressed. Anything the sheet is asked to do
+ * this soon after a finger lifted off a player is that stray click, not the coach. (The real app on a
+ * phone or tablet does not send it, and neither does a mouse.)
+ */
+const STRAY_CLICK_MS = 250;
 
 interface SheetState {
   playerId: ID;
@@ -28,12 +39,28 @@ export function usePlayerSheet(controller: GameSessionController) {
   const find = (playerId: ID): GamePlayer | null =>
     controller.getSnapshot().detail?.players.find((p) => p.playerId === playerId) ?? null;
 
+  // When a finger last lifted off a player in the browser build; only ever read inside the sheet's actions.
+  const touchEndedAt = useRef(0);
+
   const open = (playerId: ID) => setSheet({ playerId, visible: true });
 
-  const close = () => setSheet((current) => (current ? { ...current, visible: false } : current));
+  /** The press on a player ended. Only a finger on a browser's touch screen is followed by a stray click. */
+  const released = (event: GestureResponderEvent) => {
+    if (Platform.OS !== 'web') return;
+    // The browser build passes the page's own event along, which says what ended the press.
+    const kind: unknown = (event?.nativeEvent as { type?: unknown } | undefined)?.type;
+    if (typeof kind === 'string' && kind.startsWith('touch')) touchEndedAt.current = Date.now();
+  };
+
+  const isStrayClick = () => Platform.OS === 'web' && Date.now() - touchEndedAt.current < STRAY_CLICK_MS;
+
+  const close = () => {
+    if (isStrayClick()) return;
+    setSheet((current) => (current ? { ...current, visible: false } : current));
+  };
 
   const adjust = (delta: 1 | -1) => {
-    if (!sheet) return;
+    if (!sheet || isStrayClick()) return;
     controller.adjust(sheet.playerId, delta);
     tapFeedback();
   };
@@ -72,7 +99,7 @@ export function usePlayerSheet(controller: GameSessionController) {
   };
 
   const changeStatus = (status: GamePlayerStatus) => {
-    if (!sheet) return;
+    if (!sheet || isStrayClick()) return;
     const player = find(sheet.playerId);
     if (!player || player.status === status) return;
     // Saved straight away, so the choice sticks even if the coach skips the question that follows.
@@ -81,13 +108,14 @@ export function usePlayerSheet(controller: GameSessionController) {
   };
 
   const editReason = () => {
+    if (isStrayClick()) return;
     const player = sheet ? find(sheet.playerId) : null;
     if (player && player.status !== 'active') void askReason(player.playerId, player.status);
   };
 
   const editPlayer = () => {
     const teamId = controller.getSnapshot().detail?.team.id;
-    if (!sheet || !teamId) return;
+    if (!sheet || !teamId || isStrayClick()) return;
     setSheet({ ...sheet, visible: false });
     router.push({ pathname: '/team/[teamId]/player/[playerId]', params: { teamId, playerId: sheet.playerId } });
   };
@@ -96,6 +124,7 @@ export function usePlayerSheet(controller: GameSessionController) {
     playerId: sheet?.playerId ?? null,
     visible: sheet?.visible ?? false,
     open,
+    released,
     close,
     adjust,
     changeStatus,

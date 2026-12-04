@@ -24,6 +24,8 @@ export function gameTitle(game: { opponent: string }, teamName?: string): string
 /** One game in a list: who, when, and how many players met the minimum. Place inside <Card flush>. */
 export function GameRow({ game, showTeam = false, onPress, divider, testID }: GameRowProps) {
   const live = game.status === 'live';
+  // With no minimum there is nothing to meet, so "12/12 met" would only mislead.
+  const hasMinimum = game.minPlays > 0;
   const allMet = game.eligibleCount > 0 && game.metCount === game.eligibleCount;
   const counted = formatCount(game.totalPlays, game.unitSingular, game.unitPlural);
   const when = `${formatRelativeDate(game.gameDate)} · ${counted}`;
@@ -42,7 +44,7 @@ export function GameRow({ game, showTeam = false, onPress, divider, testID }: Ga
       right={
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
           {live ? <Badge label="In progress" tone="primary" solid /> : null}
-          {game.eligibleCount > 0 ? (
+          {hasMinimum && game.eligibleCount > 0 ? (
             <Badge
               label={`${game.metCount}/${game.eligibleCount} met`}
               tone={allMet ? 'success' : live ? 'neutral' : 'danger'}
@@ -54,9 +56,9 @@ export function GameRow({ game, showTeam = false, onPress, divider, testID }: Ga
       chevron
       onPress={onPress}
       divider={divider}
-      accessibilityLabel={`${spoken}, ${live ? 'in progress, ' : ''}${game.metCount} of ${
-        game.eligibleCount
-      } players met the minimum`}
+      accessibilityLabel={`${spoken}, ${live ? 'in progress, ' : ''}${
+        hasMinimum ? `${game.metCount} of ${game.eligibleCount} players met the minimum` : 'no minimum set'
+      }`}
       testID={testID}
     />
   );

@@ -17,6 +17,7 @@ import type { GameSessionController } from './GameSessionController';
 import { PlayerArea } from './PlayerArea';
 import { PlayerSheet } from './PlayerSheet';
 import { QuickRow, emptyFilterMessage } from './QuickRow';
+import { SidePanel, useSidePanelLayout } from './SidePanel';
 import { SortLayoutSheet } from './SortLayoutSheet';
 import { StatusStrip } from './StatusStrip';
 import { matchesFilter, orderPlayers, type PlayerFilter } from './gameView';
@@ -83,8 +84,10 @@ interface GameBoardProps {
 function GameBoard({ detail, error, controller }: GameBoardProps) {
   const { game, team, players, totalPlays } = detail;
   const { settings } = useSettings();
-  const { choose } = useDialogs();
+  const { choose, toast } = useDialogs();
   const actions = useGameActions(controller);
+  // A phone held sideways: the controls go beside the players instead of above and below them.
+  const sideways = useSidePanelLayout();
   const sheet = usePlayerSheet(controller);
   const [filter, setFilter] = useState<PlayerFilter>('all');
   const [kept, setKept] = useState<KeptVisible>(NOBODY_KEPT);
@@ -110,6 +113,19 @@ function GameBoard({ detail, error, controller }: GameBoardProps) {
   };
 
   const openPlayer = sheet.open;
+
+  const changePeriod = (period: number) => {
+    controller.setPeriod(period);
+    // Going into the last period: say how many players still need to get in, while there is time.
+    const short = totals.eligible - totals.met;
+    if (live && game.minPlays > 0 && short > 0 && period === game.periodCount && period > game.currentPeriod) {
+      toast({
+        message: `${short} ${short === 1 ? 'player still needs' : 'players still need'} ${game.unitPlural}`,
+        tone: 'warning',
+        duration: 3000,
+      });
+    }
+  };
 
   // Reads the game at the moment of the tap (not from this render), so the function stays the
   // same between renders and tiles that did not change are not drawn again.
@@ -186,8 +202,10 @@ function GameBoard({ detail, error, controller }: GameBoardProps) {
       padded={false}
       // The player grid uses the whole width on tablets instead of the usual narrow column.
       contentStyle={styles.wide}
+      // Sideways, the count button and its neighbours live in the side panel, which runs to the edge.
+      bleedRight={sideways}
       footer={
-        live ? (
+        sideways ? undefined : live ? (
           <CountBar
             onField={totals.onField}
             fieldSize={game.fieldSize}
@@ -201,90 +219,124 @@ function GameBoard({ detail, error, controller }: GameBoardProps) {
         )
       }
       testID="game-screen">
-      <StatusStrip
-        periodName={game.periodName}
-        currentPeriod={game.currentPeriod}
-        periodCount={game.periodCount}
-        totalPlays={totalPlays}
-        unitSingular={game.unitSingular}
-        unitPlural={game.unitPlural}
-        met={totals.met}
-        eligible={totals.eligible}
-        allMet={totals.allMet}
-        locked={!live}
-        onPeriodChange={(period) => controller.setPeriod(period)}
-      />
-
-      {error || !live ? (
-        <View style={styles.notices}>
-          {error ? (
-            <Banner
-              tone="danger"
-              icon="alert-circle"
-              title="That did not save"
-              message={error}
-              actionLabel="Dismiss"
-              onAction={() => controller.clearError()}
-              testID="game-error"
-            />
-          ) : null}
-          {live ? null : (
-            <Banner
-              tone="neutral"
-              icon="lock-closed"
-              title="This game has ended"
-              message="Reopen it to keep counting or to fix a mistake."
-              testID="game-ended"
+      {/* The same tree in both layouts, so turning the phone keeps the list where it was. */}
+      <View style={sideways ? styles.sideways : styles.upright}>
+        <View style={styles.board}>
+          {sideways ? null : (
+            <StatusStrip
+              periodName={game.periodName}
+              currentPeriod={game.currentPeriod}
+              periodCount={game.periodCount}
+              totalPlays={totalPlays}
+              unitSingular={game.unitSingular}
+              unitPlural={game.unitPlural}
+              met={totals.met}
+              eligible={totals.eligible}
+              allMet={totals.allMet}
+              locked={!live}
+              onPeriodChange={changePeriod}
             />
           )}
-        </View>
-      ) : null}
 
-      {live ? (
-        <QuickRow
-          lineups={detail.lineups}
-          players={players}
-          unitPlural={game.unitPlural}
-          filter={filter}
-          onFilterChange={changeFilter}
-          onReplaceOnField={(playerIds) => controller.replaceOnField(playerIds)}
-        />
-      ) : null}
-
-      <PlayerArea
-        players={shown}
-        layout={settings.gameLayout}
-        minPlays={game.minPlays}
-        unitSingular={game.unitSingular}
-        unitPlural={game.unitPlural}
-        locked={!live}
-        onToggle={togglePlayer}
-        onOpen={openPlayer}
-        emptyMessage={emptyFilterMessage(live ? filter : 'all', game.unitPlural)}
-        onShowAll={live && filter !== 'all' ? () => changeFilter('all') : undefined}
-        // While the game is being played the notice goes UNDER the players: appearing above them it
-        // would push every tile down at the very moment the coach is tapping. (The strip at the top
-        // turns green and a message pops up, so the moment is not missed.)
-        header={live ? null : allMetBanner}
-        footer={
-          live ? (
-            <View style={styles.tail}>
-              {allMetBanner}
-              <AppText variant="caption" color="textSecondary" align="center">
-                Press and hold a player to mark them absent or fix a count.
-              </AppText>
-              <Button
-                title="Finish game"
-                icon="flag-outline"
-                variant="secondary"
-                onPress={actions.finish}
-                loading={actions.busy === 'finish'}
-                testID="game-finish"
-              />
+          {error || !live ? (
+            <View style={styles.notices}>
+              {error ? (
+                <Banner
+                  tone="danger"
+                  icon="alert-circle"
+                  title="That did not save"
+                  message={error}
+                  actionLabel="Dismiss"
+                  onAction={() => controller.clearError()}
+                  testID="game-error"
+                />
+              ) : null}
+              {live ? null : (
+                <Banner
+                  tone="neutral"
+                  icon="lock-closed"
+                  title="This game has ended"
+                  message="Reopen it to keep counting or to fix a mistake."
+                  testID="game-ended"
+                />
+              )}
             </View>
-          ) : null
-        }
-      />
+          ) : null}
+
+          {live ? (
+            <QuickRow
+              lineups={detail.lineups}
+              players={players}
+              unitPlural={game.unitPlural}
+              filter={filter}
+              onFilterChange={changeFilter}
+              onReplaceOnField={(playerIds) => controller.replaceOnField(playerIds)}
+            />
+          ) : null}
+
+          <PlayerArea
+            players={shown}
+            layout={settings.gameLayout}
+            minPlays={game.minPlays}
+            unitSingular={game.unitSingular}
+            unitPlural={game.unitPlural}
+            locked={!live}
+            onToggle={togglePlayer}
+            onOpen={openPlayer}
+            onRelease={sheet.released}
+            emptyMessage={emptyFilterMessage(live ? filter : 'all', game.unitPlural)}
+            onShowAll={live && filter !== 'all' ? () => changeFilter('all') : undefined}
+            // With no bar pinned underneath, the list itself keeps clear of the home indicator.
+            padBottom={sideways}
+            // While the game is being played the notice goes UNDER the players: appearing above them it
+            // would push every tile down at the very moment the coach is tapping. (The strip at the top
+            // turns green and a message pops up, so the moment is not missed.)
+            header={live ? null : allMetBanner}
+            footer={
+              live ? (
+                <View style={styles.tail}>
+                  {allMetBanner}
+                  <AppText variant="caption" color="textSecondary" align="center">
+                    Press and hold a player to mark them absent or fix a count.
+                  </AppText>
+                  <Button
+                    title="Finish game"
+                    icon="flag-outline"
+                    variant="secondary"
+                    onPress={actions.finish}
+                    loading={actions.busy === 'finish'}
+                    testID="game-finish"
+                  />
+                </View>
+              ) : null
+            }
+          />
+        </View>
+
+        {sideways ? (
+          <SidePanel
+            periodName={game.periodName}
+            currentPeriod={game.currentPeriod}
+            periodCount={game.periodCount}
+            totalPlays={totalPlays}
+            unitSingular={game.unitSingular}
+            unitPlural={game.unitPlural}
+            met={totals.met}
+            eligible={totals.eligible}
+            allMet={totals.allMet}
+            onField={totals.onField}
+            fieldSize={game.fieldSize}
+            live={live}
+            canUndo={totalPlays > 0}
+            reopening={actions.busy === 'reopen'}
+            onPeriodChange={changePeriod}
+            onUndo={actions.undo}
+            onCount={actions.count}
+            onViewSummary={actions.viewSummary}
+            onReopen={actions.reopen}
+          />
+        ) : null}
+      </View>
 
       <PlayerSheet
         visible={live && sheet.visible}
@@ -325,6 +377,10 @@ function useEveryoneMetNotice(allMet: boolean, live: boolean): void {
 const styles = StyleSheet.create({
   loading: { paddingVertical: Spacing.xxxl * 2, alignItems: 'center' },
   wide: { maxWidth: '100%' },
+  upright: { flex: 1 },
+  sideways: { flex: 1, flexDirection: 'row' },
+  // minWidth lets the column shrink beside the side panel instead of pushing it off the screen.
+  board: { flex: 1, minWidth: 0 },
   notices: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, gap: Spacing.sm },
   tail: { alignItems: 'center', gap: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: Spacing.sm },
   // Full width on a phone, a readable width in the middle of a tablet.

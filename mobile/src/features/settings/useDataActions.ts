@@ -9,7 +9,7 @@ import { BackupError, parseBackup, type BackupFile } from '@/domain/backup';
 import { canShareFiles, clearTempFiles, pickTextFile, shareTextFile, type PickedFile } from '@/lib/files';
 
 import { chooserAlreadyOpen } from './chooserErrors';
-import { backupContents, backupFileName, restoredMessage } from './dataText';
+import { addedMessage, backupContents, backupFileName, isTeamFile, restoredMessage, teamFileContents } from './dataText';
 import { DEVICE_WORD } from './thisDevice';
 
 export type DataAction = 'backup' | 'restore' | 'delete';
@@ -119,28 +119,47 @@ export function useDataActions() {
         return;
       }
 
-      const mode = await choose<RestoreMode>({
-        title: 'Restore this backup?',
-        message: backupContents(file),
-        options: [
-          {
-            value: 'merge',
-            label: `Add to what’s on this ${DEVICE_WORD}`,
-            description: 'Keeps everything you have now. A team that is in both is updated from the backup.',
-            icon: 'add-circle-outline',
-          },
-          {
-            value: 'replace',
-            label: `Replace everything on this ${DEVICE_WORD}`,
-            description: 'Erases the teams, players and games you have now, then loads the backup.',
-            icon: 'swap-horizontal',
-            destructive: true,
-          },
-        ],
-      });
+      // A file that holds one shared team is not a backup: it can be added to what is here, but it
+      // must never be offered as something to replace everything with.
+      const teamFile = isTeamFile(file);
+      const several = file.teams.length > 1;
+      let mode: RestoreMode | null;
+      if (teamFile) {
+        const add = await confirm({
+          title: several ? 'Add these teams?' : 'Add this team?',
+          message:
+            `${teamFileContents(file)}. Everything already on this ${DEVICE_WORD} stays. ` +
+            `If you already have ${several ? 'one of these teams' : 'this team'}, it is brought up to date.`,
+          confirmLabel: several ? 'Add teams' : 'Add team',
+        });
+        mode = add ? 'merge' : null;
+      } else {
+        mode = await choose<RestoreMode>({
+          title: 'Restore this backup?',
+          message: backupContents(file),
+          options: [
+            {
+              value: 'merge',
+              label: `Add to what’s on this ${DEVICE_WORD}`,
+              description:
+                'Keeps everything you have now and adds what is missing. ' +
+                'If a team, player or game is in both, the newer one is kept.',
+              icon: 'add-circle-outline',
+            },
+            {
+              value: 'replace',
+              label: `Replace everything on this ${DEVICE_WORD}`,
+              description: 'Erases the teams, players and games you have now, then loads the backup.',
+              icon: 'swap-horizontal',
+              destructive: true,
+            },
+          ],
+        });
+      }
       if (!mode) return;
+      const chosen = mode;
 
-      if (mode === 'replace') {
+      if (chosen === 'replace') {
         const sure = await confirm({
           title: `Replace everything on this ${DEVICE_WORD}?`,
           message:
@@ -154,11 +173,18 @@ export function useDataActions() {
 
       await exclusively('restore', async () => {
         try {
-          const result = await importBackup(db, file, mode);
-          toast({ message: restoredMessage(result), tone: 'success', icon: 'checkmark-circle' });
+          const result = await importBackup(db, file, chosen);
+          toast({
+            message: teamFile ? addedMessage(result) : restoredMessage(result),
+            tone: 'success',
+            icon: 'checkmark-circle',
+          });
         } catch (e) {
           // Too important for a toast that disappears: the coach has to know nothing was restored.
-          await alert('The backup was not restored', messageOf(e, 'Something went wrong. Nothing was changed.'));
+          await alert(
+            teamFile ? (several ? 'The teams were not added' : 'The team was not added') : 'The backup was not restored',
+            messageOf(e, 'Something went wrong. Nothing was changed.')
+          );
         }
       });
     } finally {

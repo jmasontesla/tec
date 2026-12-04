@@ -2,6 +2,7 @@
  * The values behind the team form (New team / Edit team) and the plain-words
  * text that describes a team's rule. Pure functions - no React in here.
  */
+import { APP_NAME } from '@/constants/app';
 import { TEAM_COLORS } from '@/constants/theme';
 import { MAX_LABEL_LENGTH, MAX_TEAM_NAME_LENGTH, type TeamInput } from '@/db/repos/teams';
 import {
@@ -126,10 +127,24 @@ export function minimumLabel(rules: Pick<CountingRules, 'minPlays' | 'unitSingul
     : 'no minimum';
 }
 
-/** "🏈 Tackle football · min 8 plays" */
-export function teamSubtitle(team: Pick<Team, 'sportKey' | 'minPlays' | 'unitSingular' | 'unitPlural'>): string {
+/**
+ * "🏈 Tackle football · min 8 plays" - the line under the team's name.
+ *
+ * A header shows that line on one row and cuts off whatever does not fit.
+ * `roomInCharacters` is roughly how many characters do fit: when the line is
+ * longer, the minimum goes first ("🏈 min 8 plays · Tackle football"), so it
+ * is the sport's name that gets cut short and never the number the coach
+ * opened the team to check.
+ */
+export function teamSubtitle(
+  team: Pick<Team, 'sportKey' | 'minPlays' | 'unitSingular' | 'unitPlural'>,
+  roomInCharacters = Number.POSITIVE_INFINITY
+): string {
   const sport = getSportPreset(team.sportKey);
-  return `${sport.emoji} ${sport.name} · ${minimumLabel(team)}`;
+  const minimum = minimumLabel(team);
+  const line = `${sport.emoji} ${sport.name} · ${minimum}`;
+  // Array.from counts an emoji as one character, like the eye does.
+  return Array.from(line).length <= roomInCharacters ? line : `${sport.emoji} ${minimum} · ${sport.name}`;
 }
 
 /** The rule in one plain sentence plus the details, shown back to the coach under the form. */
@@ -137,7 +152,7 @@ export function ruleSummary(rules: CountingRules): { title: string; details: str
   const title =
     rules.minPlays > 0
       ? `Every player at the game gets at least ${formatCount(rules.minPlays, rules.unitSingular, rules.unitPlural)}.`
-      : `No minimum. MinPlay just counts ${rules.unitPlural} for every player.`;
+      : `No minimum. ${APP_NAME} just counts ${rules.unitPlural} for every player.`;
   const parts: string[] = [];
   if (rules.fieldSize != null) {
     parts.push(`${formatCount(rules.fieldSize, 'player', 'players')} on the field at once`);

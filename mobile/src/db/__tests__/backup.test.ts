@@ -1,6 +1,10 @@
+import { randomUUID } from 'node:crypto';
+
 import { createTestDb, type TestDb } from '../../../test-utils/nodeSqlite';
+import { TEAM_COLORS } from '../../constants/theme';
 import {
   BACKUP_FORMAT,
+  BACKUP_LIMITS,
   BACKUP_TABLES,
   BACKUP_VERSION,
   BackupError,
@@ -16,12 +20,14 @@ import { exportBackup, importBackup } from '../repos/backup';
 import {
   adjustPlayer,
   createGame,
+  deleteGame,
   finishGame,
   getGame,
   getGameDetail,
   listGames,
   listPlays,
   recordPlay,
+  reopenGame,
   setOnField,
   setPeriod,
   setPlayerStatus,
@@ -31,6 +37,7 @@ import { getLineup, listLineups, saveLineup } from '../repos/lineups';
 import { addPlayer, addPlayers, getPlayer, listPlayers, removePlayer, updatePlayer } from '../repos/players';
 import { loadSettings, saveSettings } from '../repos/settings';
 import { createTeam, getTeam, listTeams, updateTeam, type TeamInput } from '../repos/teams';
+import { MAX_EXTRA_PERIODS } from '../../domain/stats';
 
 const FOOTBALL: TeamInput = {
   name: 'Bulldogs',
@@ -569,8 +576,14 @@ describe('parseBackup', () => {
       expect(json).toContain(`"min_plays":${literal}`);
       expectRejected(json, /unreadable "min_plays" in teams/);
     }
-    // the largest safe integers are fine, as are negative ones and exponent notation for whole numbers
+    // In a column without limits of its own the largest safe integers are fine, as are negative
+    // ones and exponent notation for whole numbers.
     for (const literal of ['9007199254740991', '-9007199254740991', '0', '-3', '3e0', '3.0']) {
+      const json = JSON.stringify(minimal()).replace('"sort_order":0', `"sort_order":${literal}`);
+      expect(json).toContain(`"sort_order":${literal}`);
+      expect(parseBackup(json).lineups[0].sort_order).toBe(Number(literal));
+    }
+    for (const literal of ['3e0', '3.0', '0', '999', '9.99e2']) {
       const json = JSON.stringify(minimal()).replace('"min_plays":3', `"min_plays":${literal}`);
       expect(parseBackup(json).teams[0].min_plays).toBe(Number(literal));
     }
@@ -593,7 +606,7 @@ describe('parseBackup', () => {
 
   it('rejects an absurd number of rows without reading them', () => {
     const huge = `{"format":"${BACKUP_FORMAT}","version":1,"teams":${JSON.stringify(minimal().teams)},"playPlayers":[${'0,'.repeat(500_000)}0]}`;
-    expectRejected(huge, /damaged/);
+    expectRejected(huge, /more than this app can load/);
   });
 
   it('drops columns, tables and top-level fields it does not know', () => {
@@ -644,6 +657,392 @@ describe('parseBackup', () => {
       const parsed = parseObject(file);
       expect([parsed.players[0].name, parsed.players[0].number]).toEqual([text, text]);
     }
+  });
+
+  it('reads a file that starts with a byte-order mark', () => {
+    // Some Windows programs put this invisible character in front of a text file they save.
+    const mark = String.fromCharCode(0xfeff);
+    const text = JSON.stringify(minimal());
+    expect(parseBackup(mark + text)).toEqual(parseBackup(text));
+    expectRejected(`${mark}not json`, /not a backup from this app/);
+    expectRejected(mark, /not a backup from this app/);
+    // only one, and only at the very start
+    expectRejected(mark + mark + text, /not a backup from this app/);
+  });
+
+  describe('ids', () => {
+    const ID_COLUMNS = BACKUP_TABLES.flatMap((table) =>
+      Object.keys(table.columns)
+        .filter((column) => column === 'id' || column.endsWith('_id'))
+        .map((column) => ({ table, column }))
+    );
+
+    /** A valid file in which one id is replaced everywhere it is used, so only the id itself can be at fault. */
+    const renamed = (from: string, to: string) =>
+      JSON.parse(JSON.stringify(minimal()).split(`"${from}"`).join(JSON.stringify(to))) as ReturnType<typeof minimal>;
+
+    it('knows every column that holds an id', () => {
+      expect(ID_COLUMNS.map(({ table, column }) => `${table.name}.${column}`)).toEqual([
+        'teams.id',
+        'players.id',
+        'players.team_id',
+        'lineups.id',
+        'lineups.team_id',
+        'lineup_players.lineup_id',
+        'lineup_players.player_id',
+        'games.id',
+        'games.team_id',
+        'game_players.game_id',
+        'game_players.player_id',
+        'plays.id',
+        'plays.game_id',
+        'play_players.play_id',
+        'play_players.player_id',
+      ]);
+    });
+
+    it('accepts every id the app makes, and the ids used in tests', () => {
+      const good = [
+        randomUUID(),
+        '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+        '3F2504E0-4F89-41D3-9A0C-0305E82C3301',
+        'id-1',
+        'src-12',
+        'dev-merge-7',
+        't1',
+        'A_b-9',
+        'x',
+        '0',
+        'x'.repeat(64),
+        // only the exact reserved words are refused
+        'New',
+        'news',
+        'renew',
+        'proto',
+        '__proto',
+        'Constructor',
+      ];
+      for (const id of good) {
+        for (const from of ['t1', 'p1', 'l1', 'g1', 'y1']) {
+          const file = renamed(from, id === from ? `${id}x` : id);
+          expect([id, from, parseObject(file).teams.length]).toEqual([id, from, 1]);
+        }
+      }
+    });
+
+    const BAD_IDS = [
+      '',
+      'x'.repeat(65),
+      'new',
+      '__proto__',
+      'constructor',
+      'prototype',
+      'a/b',
+      'a b',
+      ' a',
+      'a.b',
+      '../x',
+      'a?b',
+      'a#b',
+      'a%20b',
+      'é',
+      '😀',
+      'a\nb',
+      "' OR '1'='1",
+    ];
+
+    it.each(BAD_IDS)('refuses %j in every id column', (bad) => {
+      for (const { table, column } of ID_COLUMNS) {
+        const file = minimal();
+        file[table.prop][0][column] = bad;
+        expectRejected(JSON.stringify(file), new RegExp(`unreadable "${column}" in ${table.name}`));
+      }
+      // ... and also when the id is used consistently, so that nothing else about the file is wrong
+      for (const from of ['t1', 'p1', 'l1', 'g1', 'y1']) {
+        expectRejected(JSON.stringify(renamed(from, bad)), /unreadable "(\w+_)?id" in \w+/);
+      }
+    });
+
+    it('a "__proto__" id written straight into the text is refused too, and pollutes nothing', () => {
+      const text = JSON.stringify(minimal()).split('"p1"').join('"__proto__"');
+      expectRejected(text, /unreadable "id" in players/);
+      expect(Object.keys(Object.prototype)).toEqual([]);
+    });
+  });
+
+  describe('values the app could never have written', () => {
+    type Edit = [table: BackupTableProp, column: string, value: unknown];
+    const LAST_PERIOD = 20 + MAX_EXTRA_PERIODS;
+
+    const REFUSED: Edit[] = [
+      ['teams', 'min_plays', -1],
+      ['teams', 'min_plays', -5],
+      ['teams', 'min_plays', 1000],
+      ['teams', 'min_plays', 9007199254740991],
+      ['teams', 'field_size', 0],
+      ['teams', 'field_size', -1],
+      ['teams', 'field_size', 100],
+      ['teams', 'period_count', 0],
+      ['teams', 'period_count', -3],
+      ['teams', 'period_count', 21],
+      ['teams', 'period_count', 4294967296],
+      ['teams', 'color', ''],
+      ['teams', 'color', 'nonsense'],
+      ['teams', 'color', 'red'],
+      ['teams', 'color', '#fff'],
+      ['teams', 'color', '#12345'],
+      ['teams', 'color', '#1234567'],
+      ['teams', 'color', '#12345G'],
+      ['teams', 'color', '1B4FD8'],
+      ['teams', 'color', ' #1B4FD8'],
+      ['teams', 'color', '#1B4FD8\n'],
+      ['teams', 'color', 'url(javascript:alert(1))'],
+      ['games', 'min_plays', -1],
+      ['games', 'min_plays', 1000],
+      ['games', 'field_size', 0],
+      ['games', 'field_size', 100],
+      ['games', 'period_count', 0],
+      ['games', 'period_count', 21],
+      ['games', 'period_count', 9007199254740991],
+      ['games', 'current_period', 0],
+      ['games', 'current_period', -3],
+      ['games', 'current_period', LAST_PERIOD + 1],
+      ['games', 'current_period', 5000000000],
+      ['games', 'current_period', 9007199254740991],
+      ['games', 'status', 'paused'],
+      ['games', 'status', 'LIVE'],
+      ['games', 'status', ' final'],
+      ['games', 'status', ''],
+      ['games', 'status', 'active'],
+      ['games', 'game_date', ''],
+      ['games', 'game_date', 'garbage'],
+      ['games', 'game_date', '12/09/2026'],
+      ['games', 'game_date', '2026-9-12'],
+      ['games', 'game_date', '2026-02-30'],
+      ['games', 'game_date', '2025-02-29'],
+      ['games', 'game_date', '2026-13-01'],
+      ['games', 'game_date', '2026-00-10'],
+      ['games', 'game_date', '2026-09-31'],
+      ['games', 'game_date', '2026-09-12T10:00:00Z'],
+      ['games', 'game_date', ' 2026-09-12'],
+      ['games', 'game_date', '2026-09-12\n'],
+      ['gamePlayers', 'status', 'benched'],
+      ['gamePlayers', 'status', 'Active'],
+      ['gamePlayers', 'status', ''],
+      ['gamePlayers', 'status', 'live'],
+      ['gamePlayers', 'on_field', 2],
+      ['gamePlayers', 'on_field', 7],
+      ['gamePlayers', 'on_field', -1],
+      ['plays', 'seq', 0],
+      ['plays', 'seq', -1],
+      ['plays', 'period', 0],
+      ['plays', 'period', -1],
+      ['plays', 'period', LAST_PERIOD + 1],
+      ['plays', 'period', 3000000],
+      ['plays', 'period', 4000000000],
+      ['plays', 'period', 4294967296],
+    ];
+
+    it.each(REFUSED)('refuses %s.%s = %j', (prop, column, value) => {
+      const file = minimal();
+      file[prop][0][column] = value;
+      const table = BACKUP_TABLES.find((t) => t.prop === prop)!;
+      expectRejected(JSON.stringify(file), new RegExp(`unreadable "${column}" in ${table.name}`));
+    });
+
+    const ACCEPTED: Edit[] = [
+      ['teams', 'min_plays', 0],
+      ['teams', 'min_plays', 999],
+      ['teams', 'field_size', null],
+      ['teams', 'field_size', 1],
+      ['teams', 'field_size', 99],
+      ['teams', 'period_count', 1],
+      ['teams', 'period_count', 20],
+      ['teams', 'color', '#000000'],
+      ['teams', 'color', '#abcdef'],
+      ['teams', 'color', '#ABCDEF'],
+      ...TEAM_COLORS.map((color): Edit => ['teams', 'color', color]),
+      ['games', 'min_plays', 0],
+      ['games', 'min_plays', 999],
+      ['games', 'field_size', null],
+      ['games', 'field_size', 1],
+      ['games', 'field_size', 99],
+      ['games', 'period_count', 1],
+      ['games', 'period_count', 20],
+      ['games', 'current_period', 1],
+      ['games', 'current_period', LAST_PERIOD],
+      ['games', 'status', 'live'],
+      ['games', 'status', 'final'],
+      ['games', 'game_date', '2024-02-29'],
+      ['games', 'game_date', '2000-02-29'],
+      ['games', 'game_date', '0001-01-01'],
+      ['games', 'game_date', '9999-12-31'],
+      ['gamePlayers', 'status', 'active'],
+      ['gamePlayers', 'status', 'absent'],
+      ['gamePlayers', 'status', 'exempt'],
+      ['gamePlayers', 'on_field', 0],
+      ['gamePlayers', 'on_field', 1],
+      ['gamePlayers', 'adjustment', -9007199254740991],
+      ['gamePlayers', 'adjustment', 9007199254740991],
+      ['plays', 'seq', 1],
+      ['plays', 'seq', 9007199254740991],
+      ['plays', 'period', 1],
+      ['plays', 'period', LAST_PERIOD],
+    ];
+
+    it.each(ACCEPTED)('accepts %s.%s = %j', (prop, column, value) => {
+      const file = minimal();
+      file[prop][0][column] = value;
+      expect(parseObject(file)[prop][0][column]).toBe(value);
+    });
+  });
+
+  describe('rows that do not fit together', () => {
+    type Damage = [label: string, apply: (file: ReturnType<typeof minimal>) => void];
+
+    /** A second team with a player, lineup, game and play of its own, added to the hand-written file. */
+    function twoTeams() {
+      const file = minimal();
+      file.teams.push({ ...file.teams[0], id: 't2', name: 'Second' });
+      file.players.push({ ...file.players[0], id: 'p2', team_id: 't2' });
+      file.lineups.push({ ...file.lineups[0], id: 'l2', team_id: 't2' });
+      file.lineupPlayers.push({ lineup_id: 'l2', player_id: 'p2' });
+      file.games.push({ ...file.games[0], id: 'g2', team_id: 't2' });
+      file.gamePlayers.push({ ...file.gamePlayers[0], game_id: 'g2', player_id: 'p2' });
+      file.plays.push({ ...file.plays[0], id: 'y2', game_id: 'g2' });
+      file.playPlayers.push({ play_id: 'y2', player_id: 'p2' });
+      return file;
+    }
+
+    it('accepts a file with two complete teams', () => {
+      expect(parseObject(twoTeams()).teams).toHaveLength(2);
+    });
+
+    const DANGLING: Damage[] = [
+      ['a player whose team is not in the file', (f) => (f.players[0].team_id = 'ghost')],
+      ['a lineup whose team is not in the file', (f) => (f.lineups[0].team_id = 'ghost')],
+      ['a game whose team is not in the file', (f) => (f.games[0].team_id = 'ghost')],
+      ['a lineup member whose lineup is not in the file', (f) => (f.lineupPlayers[0].lineup_id = 'ghost')],
+      ['a lineup member whose player is not in the file', (f) => (f.lineupPlayers[0].player_id = 'ghost')],
+      ['a game line whose game is not in the file', (f) => (f.gamePlayers[0].game_id = 'ghost')],
+      ['a game line whose player is not in the file', (f) => (f.gamePlayers[0].player_id = 'ghost')],
+      ['a play whose game is not in the file', (f) => (f.plays[0].game_id = 'ghost')],
+      ['a play credit whose play is not in the file', (f) => (f.playPlayers[0].play_id = 'ghost')],
+      ['a play credit whose player is not in the file', (f) => (f.playPlayers[0].player_id = 'ghost')],
+      ['children without any players', (f) => (f.players = [])],
+      ['game lines and plays without any games', (f) => (f.games = [])],
+      ['play credits without any plays', (f) => (f.plays = [])],
+      ['lineup members without any lineups', (f) => (f.lineups = [])],
+      ['rows that belong to a team that was swapped for another', (f) => (f.teams[0].id = 'someone-else')],
+    ];
+
+    const WRONG_TEAM: Damage[] = [
+      ['a lineup that lists another team’s player', (f) => (f.lineupPlayers[0].player_id = 'p2')],
+      ['a game that lists another team’s player', (f) => (f.gamePlayers[0].player_id = 'p2')],
+      ['a play credited to another team’s player', (f) => (f.playPlayers[0].player_id = 'p2')],
+      ['a play credit that reaches into another team’s game', (f) => (f.playPlayers[0].play_id = 'y2')],
+    ];
+
+    const TWICE: Damage[] = [
+      ['the same team twice', (f) => f.teams.push({ ...f.teams[0] })],
+      ['one player id under two teams', (f) => f.players.push({ ...f.players[0], team_id: 't2' })],
+      ['the same lineup twice', (f) => f.lineups.push({ ...f.lineups[0], name: 'Again' })],
+      ['one game id under two teams', (f) => f.games.push({ ...f.games[0], team_id: 't2' })],
+      ['one play id under two games', (f) => f.plays.push({ ...f.plays[0], game_id: 'g2', seq: 9 })],
+    ];
+
+    it.each([...DANGLING, ...WRONG_TEAM, ...TWICE])('refuses %s', (_label, apply) => {
+      const file = twoTeams();
+      apply(file);
+      expectRejected(JSON.stringify(file), /That backup file is damaged\./);
+    });
+  });
+
+  describe('more rows than any season could fill', () => {
+    const many = <T,>(count: number, make: (index: number) => T): T[] => Array.from({ length: count }, (_, i) => make(i));
+    const TOO_BIG = /more than this app can load/;
+
+    it('has limits far above real use, and far below what makes the app crawl', () => {
+      expect(BACKUP_LIMITS).toEqual({
+        rows: {
+          teams: 500,
+          players: 50_000,
+          lineups: 20_000,
+          lineupPlayers: 500_000,
+          games: 20_000,
+          gamePlayers: 500_000,
+          plays: 500_000,
+          playPlayers: 500_000,
+        },
+        playersPerTeam: 1_000,
+        lineupsPerTeam: 500,
+        gamesPerTeam: 2_000,
+        playsPerGame: 5_000,
+      });
+    });
+
+    it('limits the number of teams', () => {
+      const file = minimal();
+      const team = file.teams[0];
+      file.teams = many(BACKUP_LIMITS.rows.teams, (i) => ({ ...team, id: i === 0 ? 't1' : `t-${i}` }));
+      expect(parseObject(file).teams).toHaveLength(500);
+      file.teams.push({ ...team, id: 'one-too-many' });
+      expectRejected(JSON.stringify(file), TOO_BIG);
+    });
+
+    it('limits the players of one team', () => {
+      const file = minimal();
+      const player = file.players[0];
+      file.players = many(BACKUP_LIMITS.playersPerTeam, (i) => ({ ...player, id: i === 0 ? 'p1' : `p-${i}` }));
+      expect(parseObject(file).players).toHaveLength(1_000);
+      file.players.push({ ...player, id: 'one-too-many' });
+      expectRejected(JSON.stringify(file), TOO_BIG);
+      // the same players spread over two teams are fine
+      file.teams.push({ ...file.teams[0], id: 't2' });
+      file.players[file.players.length - 1].team_id = 't2';
+      expect(parseObject(file).players).toHaveLength(1_001);
+    });
+
+    it('limits the lineups of one team', () => {
+      const file = minimal();
+      const lineup = file.lineups[0];
+      file.lineups = many(BACKUP_LIMITS.lineupsPerTeam, (i) => ({ ...lineup, id: i === 0 ? 'l1' : `l-${i}` }));
+      expect(parseObject(file).lineups).toHaveLength(500);
+      file.lineups.push({ ...lineup, id: 'one-too-many' });
+      expectRejected(JSON.stringify(file), TOO_BIG);
+    });
+
+    it('limits the games of one team', () => {
+      const file = minimal();
+      const game = file.games[0];
+      file.games = many(BACKUP_LIMITS.gamesPerTeam, (i) => ({ ...game, id: i === 0 ? 'g1' : `g-${i}` }));
+      expect(parseObject(file).games).toHaveLength(2_000);
+      file.games.push({ ...game, id: 'one-too-many' });
+      expectRejected(JSON.stringify(file), TOO_BIG);
+    });
+
+    it('limits the plays of one game', () => {
+      const file = minimal();
+      const play = file.plays[0];
+      file.plays = many(BACKUP_LIMITS.playsPerGame, (i) => ({ ...play, id: i === 0 ? 'y1' : `y-${i}`, seq: i + 1 }));
+      expect(parseObject(file).plays).toHaveLength(5_000);
+      file.plays.push({ ...play, id: 'one-too-many', seq: 5_001 });
+      expectRejected(JSON.stringify(file), TOO_BIG);
+    });
+
+    it.each(['players', 'lineups', 'games'] as const)('limits the %s in the whole file', (prop) => {
+      // Spread over as many teams as it takes to stay under the limit for one team.
+      const file = minimal();
+      const limit = BACKUP_LIMITS.rows[prop];
+      const teams = 100;
+      file.teams = many(teams, (i) => ({ ...file.teams[0], id: `t-${i}` }));
+      for (const other of PROPS.filter((p) => p !== 'teams')) file[other] = [];
+      const row = minimal()[prop][0];
+      file[prop] = many(limit, (i) => ({ ...row, id: `r-${i}`, team_id: `t-${i % teams}` }));
+      expect(parseObject(file)[prop]).toHaveLength(limit);
+      file[prop].push({ ...row, id: 'one-too-many', team_id: 't-0' });
+      expectRejected(JSON.stringify(file), TOO_BIG);
+    });
   });
 
   it('only ever throws BackupError, with a message fit for a user', () => {
@@ -986,7 +1385,7 @@ describe('importBackup: merging a newer export over an older copy', () => {
     expect((await dev.driver.getAllAsync('SELECT * FROM play_players WHERE play_id NOT IN (SELECT id FROM plays)', []))).toEqual([]);
   });
 
-  it('merging an older file back never deletes games or players the file does not mention', async () => {
+  it('merging an older file back changes nothing: the newer copy on the device wins', async () => {
     const { src, dev, hawks, older, a } = await scenario();
     await recordPlay(src.db, hawks.live.id, [a]);
     const third = await createGame(src.db, { teamId: hawks.team.id, opponent: 'Bears', gameDate: '2026-09-19' });
@@ -994,16 +1393,217 @@ describe('importBackup: merging a newer export over an older copy', () => {
     const late = await addPlayer(src.db, hawks.team.id, { name: 'Late', number: '99' });
     const newer = viaJson(await exportBackup(src.db, { teamId: hawks.team.id }));
     await importBackup(dev.db, newer, 'merge');
+    const settled = await snapshot(dev);
 
     await importBackup(dev.db, older, 'merge');
 
-    // rows the older file knows about are back to the file's version ...
-    expect((await listPlays(dev.db, hawks.live.id)).map((p) => p.seq)).toEqual([1]);
-    // ... and the rest is still there
+    // the play counted since the older file was made is still there ...
+    expect((await listPlays(dev.db, hawks.live.id)).map((p) => p.seq)).toEqual([1, 2]);
+    // ... and so is everything the older file does not mention
     expect(await getGame(dev.db, third.id)).not.toBeNull();
     expect((await getGameDetail(dev.db, third.id))!.totalPlays).toBe(1);
     expect(await getPlayer(dev.db, late.id)).not.toBeNull();
+    expect(await snapshot(dev)).toEqual(settled);
     expect(await dev.driver.getAllAsync('PRAGMA foreign_key_check', [])).toEqual([]);
+  });
+});
+
+describe('importBackup: merging an older backup into newer data', () => {
+  /** The rows of `file` that belong to one game, as `tables` writes them. */
+  function gameRows(file: BackupFile, gameId: string): Record<BackupTableProp, string[]> {
+    const playIds = new Set(file.plays.filter((p) => p.game_id === gameId).map((p) => p.id));
+    return tables({
+      ...file,
+      teams: [],
+      players: [],
+      lineups: [],
+      lineupPlayers: [],
+      games: file.games.filter((g) => g.id === gameId),
+      gamePlayers: file.gamePlayers.filter((r) => r.game_id === gameId),
+      plays: file.plays.filter((p) => p.game_id === gameId),
+      playPlayers: file.playPlayers.filter((r) => playIds.has(r.play_id)),
+    });
+  }
+
+  it('keeps everything that changed on the phone since the backup, and brings back what was deleted', async () => {
+    const dev = await device('dev');
+    const hawks = await seedTeam(dev, 'Hawks');
+    const [a, b, c, , e] = hawks.players.map((p) => p.id);
+    const gone = await createGame(dev.db, { teamId: hawks.team.id, opponent: 'Bears', gameDate: '2026-09-01' });
+    await recordPlay(dev.db, gone.id, [a, e]);
+    await finishGame(dev.db, gone.id);
+    const backup = viaJson(await exportBackup(dev.db));
+
+    // Since the backup: the finished game was reopened and counted on, corrected and ended again ...
+    await reopenGame(dev.db, hawks.done.id);
+    await recordPlay(dev.db, hawks.done.id, [a, b]);
+    await recordPlay(dev.db, hawks.done.id, [b]);
+    await recordPlay(dev.db, hawks.done.id, [a]);
+    await adjustPlayer(dev.db, hawks.done.id, a, 1);
+    await setPlayerStatus(dev.db, hawks.done.id, b, 'exempt', 'Left early');
+    await finishGame(dev.db, hawks.done.id);
+    // ... the game in progress moved on ...
+    await recordPlay(dev.db, hawks.live.id, [b, c]);
+    // ... and the roster, the team's rule and a lineup were edited. One game was deleted.
+    await updatePlayer(dev.db, a, { name: 'Ava Renamed', number: '11' });
+    expect(await removePlayer(dev.db, c)).toBe('archived');
+    await updateTeam(dev.db, hawks.team.id, { ...FOOTBALL, name: 'Hawks', minPlays: 6 });
+    await saveLineup(dev.db, { id: hawks.lineup.id, teamId: hawks.team.id, name: 'Starters v2', playerIds: [a] });
+    await deleteGame(dev.db, gone.id);
+    const before = await snapshot(dev);
+    const viewBefore = await appView(dev);
+
+    expect(await importBackup(dev.db, backup, 'merge')).toEqual({ teams: 1, players: 4, games: 3 });
+
+    // What the coach sees for everything that was on the phone is exactly as it was ...
+    const viewAfter = await appView(dev);
+    expect(viewAfter.teams).toEqual(viewBefore.teams.map((team) => ({ ...team, gameCount: 3 })));
+    expect(viewAfter.perTeam).toEqual(viewBefore.perTeam);
+    for (const gameId of [hawks.done.id, hawks.live.id]) expect(viewAfter.perGame[gameId]).toEqual(viewBefore.perGame[gameId]);
+    const done = (await getGameDetail(dev.db, hawks.done.id))!;
+    expect(done.game.status).toBe('final');
+    expect(done.totalPlays).toBe(5);
+    expect(done.players.find((p) => p.playerId === a)).toMatchObject({ name: 'Hawks Ava', counted: 4, adjustment: 1 });
+    expect(done.players.find((p) => p.playerId === b)).toMatchObject({ status: 'exempt', statusNote: 'Left early' });
+    expect((await listPlays(dev.db, hawks.live.id)).map((p) => p.seq)).toEqual([1, 2]);
+    expect(await getPlayer(dev.db, a)).toMatchObject({ name: 'Ava Renamed', number: '11' });
+    expect((await getPlayer(dev.db, c))!.archivedAt).not.toBeNull();
+    expect((await getTeam(dev.db, hawks.team.id))!.minPlays).toBe(6);
+    expect(await getLineup(dev.db, hawks.lineup.id)).toMatchObject({ name: 'Starters v2', playerIds: [a] });
+
+    // ... row for row, and the only thing added is the game that had been deleted, with its plays.
+    const after = tables((await snapshot(dev)).file);
+    const expected = tables(before.file);
+    const restored = gameRows(backup, gone.id);
+    for (const prop of PROPS) expect([prop, after[prop]]).toEqual([prop, [...expected[prop], ...restored[prop]].sort()]);
+    expect((await getGameDetail(dev.db, gone.id))!.totalPlays).toBe(1);
+    expect(await dev.driver.getAllAsync('PRAGMA foreign_key_check', [])).toEqual([]);
+
+    // "Replace everything" is still the way to go back to the backup exactly.
+    await importBackup(dev.db, backup, 'replace');
+    expect(tables(await exportBackup(dev.db))).toEqual(tables(backup));
+  });
+
+  it('decides row by row: a newer game in the file still wins when the team row on the phone is newer', async () => {
+    const src = await device('src');
+    const hawks = await seedTeam(src, 'Hawks');
+    const [a, b] = hawks.players.map((p) => p.id);
+    const dev = await device('dev');
+    await importBackup(dev.db, viaJson(await exportBackup(src.db)), 'merge');
+    // The two test phones' clocks start at the same moment: move them on by hand, so that it is
+    // clear which copy of each row is the newer one.
+    dev.env.advance(1000);
+    await updateTeam(dev.db, hawks.team.id, { ...FOOTBALL, name: 'Hawks on dev', minPlays: 9 });
+    await saveLineup(dev.db, { id: hawks.lineup.id, teamId: hawks.team.id, name: 'Dev starters', playerIds: [b] });
+    src.env.advance(5000);
+    await recordPlay(src.db, hawks.live.id, [a, b]);
+    await updatePlayer(src.db, b, { name: 'Ben from src', number: '2' });
+
+    const newer = viaJson(await exportBackup(src.db));
+    await importBackup(dev.db, newer, 'merge');
+
+    // newer on the phone: kept
+    expect(await getTeam(dev.db, hawks.team.id)).toMatchObject({ name: 'Hawks on dev', minPlays: 9 });
+    expect(await getLineup(dev.db, hawks.lineup.id)).toMatchObject({ name: 'Dev starters', playerIds: [b] });
+    // newer in the file: taken
+    expect((await listPlays(dev.db, hawks.live.id)).map((p) => p.seq)).toEqual([1, 2]);
+    expect(canon(await listPlays(dev.db, hawks.live.id))).toEqual(canon(await listPlays(src.db, hawks.live.id)));
+    expect((await getPlayer(dev.db, b))!.name).toBe('Ben from src');
+    expect(await dev.driver.getAllAsync('PRAGMA foreign_key_check', [])).toEqual([]);
+  });
+
+  it('does not bring back a play that was undone on the phone after the backup', async () => {
+    const dev = await device('dev');
+    const hawks = await seedTeam(dev, 'Hawks');
+    const backup = viaJson(await exportBackup(dev.db));
+    const undone = await undoLastPlay(dev.db, hawks.live.id);
+    expect(backup.plays.map((p) => p.id)).toContain(undone!.id);
+
+    await importBackup(dev.db, backup, 'merge');
+
+    expect(await listPlays(dev.db, hawks.live.id)).toEqual([]);
+    expect(await dev.driver.getAllAsync('SELECT * FROM play_players WHERE play_id = ?', [undone!.id])).toEqual([]);
+    // counting carries on from the right number
+    expect((await recordPlay(dev.db, hawks.live.id, [hawks.players[0].id])).seq).toBe(1);
+  });
+});
+
+describe('importBackup: a correction can never take a player below zero', () => {
+  const lineOf = async (d: TestDb, gameId: string, playerId: string) =>
+    (await getGameDetail(d.db, gameId))!.players.find((p) => p.playerId === playerId)!;
+
+  it('drops a correction that is larger than the plays left after another phone’s newer copy came in', async () => {
+    const one = await device('one');
+    const team = await createTeam(one.db, FOOTBALL);
+    const ava = await addPlayer(one.db, team.id, { name: 'Ava', number: '1' });
+    const game = await createGame(one.db, { teamId: team.id, opponent: 'Lions', gameDate: '2026-09-12' });
+    await recordPlay(one.db, game.id, [ava.id]);
+
+    // A second phone takes the team over, and there a late player is counted and then corrected down.
+    const two = await device('two');
+    await importBackup(two.db, viaJson(await exportBackup(one.db)), 'merge');
+    const late = await addPlayer(two.db, team.id, { name: 'Late', number: '99' });
+    for (let i = 0; i < 3; i++) await recordPlay(two.db, game.id, [ava.id, late.id]);
+    expect(await adjustPlayer(two.db, game.id, late.id, -2)).toBe(1);
+
+    // Meanwhile the first phone carried on; its copy of the game is the newer one and replaces the play log.
+    one.env.advance(60_000);
+    await recordPlay(one.db, game.id, [ava.id]);
+    await importBackup(two.db, viaJson(await exportBackup(one.db)), 'merge');
+
+    expect((await listPlays(two.db, game.id)).map((p) => p.seq)).toEqual([1, 2]);
+    expect(await lineOf(two, game.id, late.id)).toMatchObject({ counted: 0, adjustment: 0 });
+    // The next plays counted for the late player show straight away, everywhere.
+    await recordPlay(two.db, game.id, [late.id]);
+    await recordPlay(two.db, game.id, [late.id]);
+    const line = await lineOf(two, game.id, late.id);
+    expect([line.counted, line.adjustment, line.counted + line.adjustment]).toEqual([2, 0, 2]);
+    // One more makes the minimum of three - on the game list too (Ava, with two plays, is still short).
+    expect((await listGames(two.db))[0]).toMatchObject({ eligibleCount: 2, metCount: 0 });
+    await recordPlay(two.db, game.id, [late.id]);
+    expect((await listGames(two.db))[0]).toMatchObject({ eligibleCount: 2, metCount: 1 });
+  });
+
+  it('leaves a correction alone when the plays it was made against are still there', async () => {
+    const dev = await device('dev');
+    const team = await createTeam(dev.db, FOOTBALL);
+    const ava = await addPlayer(dev.db, team.id, { name: 'Ava', number: '1' });
+    const game = await createGame(dev.db, { teamId: team.id, opponent: 'Lions', gameDate: '2026-09-12' });
+    await recordPlay(dev.db, game.id, [ava.id]);
+    const backup = viaJson(await exportBackup(dev.db));
+    const late = await addPlayer(dev.db, team.id, { name: 'Late', number: '99' });
+    for (let i = 0; i < 3; i++) await recordPlay(dev.db, game.id, [ava.id, late.id]);
+    await adjustPlayer(dev.db, game.id, late.id, -2);
+
+    await importBackup(dev.db, backup, 'merge');
+
+    expect(await lineOf(dev, game.id, late.id)).toMatchObject({ counted: 3, adjustment: -2 });
+    expect(await lineOf(dev, game.id, ava.id)).toMatchObject({ counted: 4, adjustment: 0 });
+  });
+
+  it.each(['merge', 'replace'] as const)('%s: repairs a file that itself has a player owing plays', async (mode) => {
+    const file = minimal();
+    file.gamePlayers[0].adjustment = -50;
+    const dev = await device('dev');
+    await importBackup(dev.db, parseObject(file), mode);
+    expect(await lineOf(dev, 'g1', 'p1')).toMatchObject({ counted: 1, adjustment: -1 });
+    await recordPlay(dev.db, 'g1', ['p1']);
+    const line = await lineOf(dev, 'g1', 'p1');
+    expect(line.counted + line.adjustment).toBe(1);
+  });
+
+  it('does not touch honest corrections, positive or negative', async () => {
+    const src = await device('src');
+    const hawks = await seedTeam(src, 'Hawks');
+    const [a] = hawks.players.map((p) => p.id);
+    await adjustPlayer(src.db, hawks.live.id, a, -1);
+    const file = viaJson(await exportBackup(src.db));
+    expect(file.gamePlayers.map((r) => r.adjustment).sort()).toEqual([-1, 0, 0, 0, 0, 0, 0, 1, 2]);
+    for (const mode of ['merge', 'replace'] as const) {
+      const dev = await device(`dev-${mode}`);
+      await importBackup(dev.db, file, mode);
+      expect(tables(await exportBackup(dev.db))).toEqual(tables(file));
+    }
   });
 });
 
@@ -1131,11 +1731,12 @@ describe('importBackup: awkward content', () => {
   it('a team made from absurdly long text still produces a backup that can be restored', async () => {
     const src = await device('src');
     const long = 'Long text '.repeat(3000);
+    // (Not the colour: the app only ever saves a colour from its palette or a team code, "#RRGGBB",
+    // and a file with anything else in that column is refused.)
     const team = await createTeam(src.db, {
       ...FOOTBALL,
       name: long,
       sportKey: long,
-      color: long,
       unitSingular: long,
       unitPlural: long,
       periodName: long,
@@ -1210,6 +1811,10 @@ describe('importBackup: damaged files change nothing', () => {
     ['a game line with an unknown status', (f) => (f.gamePlayers[3].status = 'benched')],
     ['a game line with a status in capitals', (f) => (f.gamePlayers[0].status = 'Active')],
     ['a game line with an empty status (the last row)', (f) => (f.gamePlayers[f.gamePlayers.length - 1].status = '')],
+  ];
+
+  /** Damage that only the database can see. */
+  const UNSEEN: Damage[] = [
     ['two plays with the same number in one game', (f) => { const [first, second] = sameGame(f); second.seq = first.seq; }],
   ];
 
@@ -1228,17 +1833,23 @@ describe('importBackup: damaged files change nothing', () => {
   }
 
   for (const mode of ['merge', 'replace'] as const) {
-    it.each([...DANGLING, ...INVALID])(`${mode}: %s`, async (_label, apply) => {
+    it.each([...DANGLING, ...INVALID, ...UNSEEN])(`${mode}: %s`, async (label, apply) => {
       const { good, dev, listener } = await setup();
       const damaged = JSON.parse(JSON.stringify(good)) as BackupFile;
       apply(damaged);
-      // The damage is not something the file-format check can see ...
-      const file = viaJson(damaged);
+      // The check of the file refuses all of these but one before the database is ever involved ...
+      let refusedAsFile = false;
+      try {
+        viaJson(damaged);
+      } catch (e) {
+        refusedAsFile = e instanceof BackupError;
+      }
+      expect(refusedAsFile).toBe(!UNSEEN.some(([unseen]) => unseen === label));
       const before = await snapshot(dev);
       const countsBefore = await rowCounts(dev);
 
-      // ... so the import itself has to refuse it,
-      const attempt = importBackup(dev.db, file, mode);
+      // ... and should such a file ever get past that check, the import itself has to refuse it,
+      const attempt = importBackup(dev.db, damaged, mode);
       await expect(attempt).rejects.toBeInstanceOf(BackupError);
       await expect(attempt).rejects.toThrow(/damaged/);
 
@@ -1274,8 +1885,10 @@ describe('importBackup: damaged files change nothing', () => {
 
     const before = await snapshot(dev);
     const view = await appView(dev);
+    expect(() => viaJson(newer)).toThrow(BackupError);
+    // Given straight to the import (past the check of the file), it is refused there and undone.
     for (const mode of ['merge', 'replace'] as const) {
-      await expect(importBackup(dev.db, viaJson(newer), mode)).rejects.toBeInstanceOf(BackupError);
+      await expect(importBackup(dev.db, newer, mode)).rejects.toBeInstanceOf(BackupError);
       expect(await snapshot(dev)).toEqual(before);
       expect(await appView(dev)).toEqual(view);
     }
@@ -1285,8 +1898,10 @@ describe('importBackup: damaged files change nothing', () => {
 
   it('several bad imports in a row, mixed with normal use, never leave a trace', async () => {
     const { good, dev } = await setup();
-    const bad = JSON.parse(JSON.stringify(good)) as BackupFile;
-    bad.games[0].status = 'bogus';
+    // Something only the database can object to (see UNSEEN above), so every attempt gets as far as writing.
+    const bad = viaJson(good);
+    UNSEEN[0][1](bad);
+    expect(viaJson(bad)).toEqual(bad);
     const before = await snapshot(dev);
     const results = await Promise.allSettled([
       importBackup(dev.db, viaJson(bad), 'replace'),
